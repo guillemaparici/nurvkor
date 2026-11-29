@@ -10234,7 +10234,7 @@
         };
         const closePJ = endSec => { if (pjOpen) { pjList.push({ half: pjOpen.half, from: pjOpen.from, to: Math.max(pjOpen.from, endSec) }); pjOpen = null; } };
         const secOf = (ev, boundary) => ev._sec != null ? ev._sec : (boundary ? ((ev.min || 1) - 1) * 60 : ((ev.min || 1) - 0.5) * 60);
-        const evKey = ev => (ev.half || 1) * 100000 + secOf(ev, ev.type === 'sub');
+        const evKey = ev => (ev.half || 1) * 100000 + secOf(ev, ev.type === 'sub' || ev.type === 'lineup');
 
         const sorted = d.events.map((e, i) => [e, i]).sort((x, y) => (evKey(x[0]) - evKey(y[0])) || (x[1] - y[1])).map(x => x[0]);
         sorted.forEach(ev => {
@@ -10245,7 +10245,7 @@
                 currentHalf = half; stintHalf = half; stintStart = 0; curPhase = '';
             }
             const min = ev.min || 1;
-            const sec = secOf(ev, ev.type === 'sub');
+            const sec = secOf(ev, ev.type === 'sub' || ev.type === 'lineup');
             importSec = ev._sec != null ? ev._sec : null;
             importClock = ev._clockTxt || null;
 
@@ -22406,7 +22406,7 @@ ${userText}`;
 <script id="player-photos" type="application/json">{"xavi roca": "jugadors/xavi-roca.webp?v=1", "xavi moya": "jugadors/xavi-moya.webp?v=1", "marti ortega": "jugadors/marti-ortega.webp?v=1", "jan planas": "jugadors/jan-planas.webp?v=1", "oriol domenech": "jugadors/oriol-domenech.webp?v=1", "hugo mila": "jugadors/hugo-mila.webp?v=1", "enrique lobato": "jugadors/enrique-lobato.webp?v=1", "derek buro": "jugadors/derek-buro.webp?v=1", "arnau lalmolda": "jugadors/arnau-lalmolda.webp?v=1", "aleix estanyol": "jugadors/aleix-estanyol.webp?v=1", "gerard santalices": "jugadors/gerard-santalices.webp?v=1", "adam el bassiri": "jugadors/adam-el-bassiri.webp?v=1", "mario chamorro": "jugadors/mario-chamorro.webp?v=1", "__silhouette": "jugadors/silueta.webp?v=1"}</script>
 <script>
 /* ===== PWA: service worker, versió i avís d'actualització ===== */
-const APP_VERSION = '2026.11.26-a';
+const APP_VERSION = '2026.11.29-a';
 (function () {
     const lab = document.getElementById('app-version'); if (lab) lab.textContent = 'NurvKor · v' + APP_VERSION;
     if (!('serviceWorker' in navigator) || !/^https?:$/.test(location.protocol)) return;
