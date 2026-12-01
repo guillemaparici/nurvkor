@@ -1401,8 +1401,22 @@
             </select>
             <p class="text-[11px] text-slate-500 mb-5">Nomes jugadors que ja han entrat almenys una vegada amb el seu compte apareixen aquí.</p>
 
+            <button onclick="openConnexions()" id="cfg-connexions-btn" type="button" class="w-full mb-3 py-2.5 border border-slate-700 hover:border-slate-500 text-slate-300 hover:text-white text-sm font-semibold rounded-lg transition-all flex items-center justify-center gap-2"><i data-lucide="activity" class="w-4 h-4"></i>Connexions de l'equip</button>
+
             <button onclick="saveAppConfig()" id="cfg-save-btn" class="w-full bg-granate-600 hover:bg-granate-700 shadow-lg shadow-granate-900/30 text-white text-sm font-bold rounded-lg py-2.5 transition-all">Desa la configuració</button>
             <div id="cfg-msg" class="mt-3"></div>
+        </div>
+    </div>
+
+    <!-- ===== CONNEXIONS DE L'EQUIP (només entrenadors) ===== -->
+    <div id="connexions-modal" class="hidden fixed inset-0 z-[999] bg-black/70 backdrop-blur-sm flex items-start sm:items-center justify-center p-3 sm:p-4 pt-6 sm:pt-4 overflow-y-auto">
+        <div class="w-full max-w-2xl bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between mb-1">
+                <h2 class="text-lg font-bold">Connexions de l'equip</h2>
+                <button onclick="closeConnexions()" class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800"><i data-lucide="x" class="w-4 h-4"></i></button>
+            </div>
+            <p class="text-[11px] text-slate-500 mb-4">Última vegada que cada persona ha obert o sincronitzat l'app, i quina versió tenia. Només ho veuen els entrenadors. El registre comença el 01/12/2026.</p>
+            <div id="connexions-body" class="space-y-2 text-sm text-slate-300"></div>
         </div>
     </div>
 
@@ -2309,7 +2323,7 @@
                                     <button id="stats-view-btn-detall" onclick="setStatsView('detall')" class="px-3 py-1.5 rounded-md transition-all">Detall per jornada</button>
                                 </div>
                                 <div id="stats-resum-controls" class="flex items-center gap-2">
-                                    <button id="stats-cols-toggle" onclick="toggleStatsColumns()" class="px-3 py-2 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-700 transition-all">Mostra totes les columnes</button>
+                                    <button id="stats-cols-toggle" hidden onclick="toggleStatsColumns()" class="px-3 py-2 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-700 transition-all">Mostra totes les columnes</button>
                                     <input type="text" id="stats-search" placeholder="Cerca jugador..." onkeyup="filterStats()" class="px-3.5 py-2 text-xs rounded-lg bg-slate-950 border border-slate-800 text-slate-300 focus:outline-none focus:border-emerald-500 transition-all">
                                 </div>
                                 <div id="stats-detall-controls" class="hidden items-center gap-2">
@@ -5129,9 +5143,17 @@
     // encara no s'ha aplicat, la funció no existeix i es fa servir la lectura directa d'abans: el mateix fitxer
     // funciona ABANS i DESPRÉS d'aplicar-la.
     const isMissingRpc = r => !!(r && r.error) && (r.error.code === 'PGRST202' || r.status === 404 || /could not find the function|does not exist/i.test(String(r.error.message || '')));
+    // Dispositiu per al registre de connexions: mòbil/PC i si és la PWA instal·lada o el navegador.
+    function connDeviceLabel() {
+        try {
+            const mob = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || '') || (navigator.maxTouchPoints > 1 && window.innerWidth < 900);
+            const pwa = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+            return (mob ? 'Mòbil' : 'PC') + (pwa ? ' · PWA' : ' · Web');
+        } catch (e) { return null; }
+    }
     async function readRemotePayload() {
         if (window.__TL_LLEGIR !== 'missing') {
-            const r = await sb.rpc('tauler_llegir', { p_equip_id: window.CFSE_EQUIP_ID });
+            const r = await sb.rpc('tauler_llegir', { p_equip_id: window.CFSE_EQUIP_ID, p_versio: APP_VERSION, p_dispositiu: connDeviceLabel() });
             if (!r.error) { window.__TL_LLEGIR = 'ok'; return r.data || null; }
             if (isMissingRpc(r)) {
                 // Fail-closed: un jugador (o un rol desconegut) MAI llegeix la taula directament,
@@ -6995,7 +7017,7 @@
     /* -------------------------- 2 · estadística --------------------------- */
     let statsShowAll = false;
     let statsView = 'resum';   // 'resum' | 'detall'
-    const KEY_STATS = ['nom', 'pos', 'lateralitat', 'pj', 'mintotals', 'minpartit', 'titular', 'gols', 'assist', 'ga', 'gfenpista', 'gcenpista', 'diferenciagaenpista'];
+    const KEY_STATS = ['nom', 'pos', 'lateralitat', 'partitsjugats', 'minutstotals', 'minutspartit', 'per40min', 'gfapistaper40min', 'gcapistaper40min', 'gaper40min', 'ga', 'gols', 'assist', 'gfgcapista', 'gfambellapista', 'gcambellapista', 'onoffper40min'];
 
     // Font vigent d'estadística: la calculada (curStats) durant el render, o
     // l'Excel com a alternativa. Centralitza l'accés perquè tots els helpers
@@ -7023,9 +7045,7 @@
 
     function visibleStatColumns() {
         const r = statsData().resum;
-        if (statsShowAll) return r.columns;
-        const sel = r.columns.filter(c => KEY_STATS.includes(key(c)));
-        return sel.length >= 4 ? sel : r.columns.slice(0, 12);
+        return r.columns;   // totes visibles (sense amagar el nivell C)
     }
 
     function renderStats() {
@@ -7859,17 +7879,77 @@
     }
 
     // Columnes de la taula (mateix ordre i noms que el teu Excel).
+    // Ordenades per utilitat (A: impacte i context · B: producció i dades en brut · C: derivades).
     const SEASON_STAT_COLUMNS = [
-        'PJ', 'MIN TOTALS', 'MIN/PARTIT', 'TIT. 1A', 'TIT. 2A', '% TITULAR',
-        'GOLS', 'ASSIST', 'G+A', 'GOLS/PARTIT', 'G+A/PARTIT',
-        'GF EN PISTA', 'GC EN PISTA', 'DIF. G+A EN PISTA', 'DIF. G+A/PARTIT',
-        'DIF. G+A/40MIN', 'GF/40MIN', 'GC/40MIN', '% MIN/40MIN', 'RANK +/-', 'RANK G+A'
+        'PARTITS JUGATS', 'MINUTS TOTALS', 'MINUTS/PARTIT',
+        '+/- PER 40 MIN', 'GF A PISTA PER 40 MIN', 'GC A PISTA PER 40 MIN',
+        'G+A PER 40 MIN', 'GOLS PER 40 MIN', 'ASSIST PER 40 MIN',
+        'G+A', 'GOLS', 'ASSIST',
+        '+/- (GF-GC A PISTA)', 'GF AMB ELL A PISTA', 'GC AMB ELL A PISTA',
+        '% DEL PARTIT JUGAT', 'ON/OFF PER 40 MIN', '% PARTICIPACIÓ EN GOLS',
+        'MIN EN 5V4', 'GF EN 5V4', 'GC EN 5V4', 'TORN MITJÀ (MIN)', 'TORNS/PARTIT',
+        'GOLS/PARTIT', 'G+A/PARTIT', '+/- PER PARTIT', 'POSICIÓ +/-', 'POSICIÓ G+A',
+        'TITULAR 1A PART', 'TITULAR 2A PART', '% DE TITULARITAT'
     ];
+
+    // Dades extra per jugador: minuts i gols amb porter jugador (5v4) i torns a pista.
+    function accumulatePlayerExtras() {
+        const X = {};
+        const get = id => X[id] || (X[id] = { pjSec: 0, pjGF: 0, pjGC: 0, shifts: 0, shiftMin: 0 });
+        (ensureMatchArchive() || []).filter(inScopeArch).forEach(a => {
+            const m = a && a.match; if (!m) return;
+            const ex = (m.exact && Array.isArray(m.exact.stints) && m.exact.stints.length) ? m.exact : null;
+            if (ex) {
+                const pjs = ex.pj || [];
+                const stints = ex.stints.filter(t => Array.isArray(t.ids) && t.to > t.from);
+                stints.forEach(t => {
+                    let ov = 0;
+                    pjs.forEach(q => { if (Number(q.half) === Number(t.half)) ov += Math.max(0, Math.min(t.to, q.to) - Math.max(t.from, q.from)); });
+                    if (ov > 0) t.ids.forEach(id => { get(String(id)).pjSec += ov; });
+                });
+                const byHalf = {};
+                stints.forEach(t => { (byHalf[t.half] = byHalf[t.half] || []).push(t); });
+                Object.values(byHalf).forEach(list => {
+                    list.sort((x, y) => x.from - y.from);
+                    const open = {};
+                    const close = id => { const o = open[id]; if (!o) return; const e = get(id); e.shifts++; e.shiftMin += (o.to - o.from) / 60; delete open[id]; };
+                    list.forEach(t => {
+                        const here = new Set(t.ids.map(String));
+                        Object.keys(open).forEach(id => { if (!here.has(id) || open[id].to < t.from - 0.5) close(id); });
+                        here.forEach(id => { if (open[id]) open[id].to = t.to; else open[id] = { from: t.from, to: t.to }; });
+                    });
+                    Object.keys(open).forEach(close);
+                });
+            } else {
+                // Sense rellotge exacte: torns = ratxes de minuts consecutius dins la mateixa part.
+                const perId = {};
+                Object.entries(m.minutes || {}).forEach(([k, l]) => {
+                    if (!Array.isArray(l)) return;
+                    const [h, mn] = String(k).split('-').map(Number);
+                    l.forEach(id => { const kk = String(id) + '|' + h; (perId[kk] = perId[kk] || []).push(mn); });
+                });
+                Object.entries(perId).forEach(([kk, arr]) => {
+                    const id = kk.split('|')[0]; arr.sort((x, y) => x - y);
+                    let run = 0, prev = null;
+                    const flush = () => { if (run > 0) { const e = get(id); e.shifts++; e.shiftMin += run; } run = 0; };
+                    arr.forEach(mn => { if (prev !== null && mn === prev + 1) run++; else { flush(); run = 1; } prev = mn; });
+                    flush();
+                });
+            }
+            (m.events || []).forEach(e => {
+                if ((e.type !== 'gf' && e.type !== 'gc') || !e.payload || !e.payload.pj || !Array.isArray(e.payload.onCourt)) return;
+                e.payload.onCourt.forEach(id => { const x = get(String(id)); if (e.type === 'gf') x.pjGF++; else x.pjGC++; });
+            });
+        });
+        return X;
+    }
 
     // Construeix l'estructura resum (compatible amb els renderers existents)
     // a partir dels partits arxivats.
     function computeSeasonStats() {
         const acc = accumulatePlayerTotals();
+        const extras = accumulatePlayerExtras();
+        const onoff = computeOnOff();
         const round = (v, d = 1) => { const f = Math.pow(10, d); return Math.round((v || 0) * f) / f; };
 
         // Files, només jugadors amb algun partit (o tots els actius encara que sense PJ?
@@ -7887,27 +7967,40 @@
             const per = (v) => pj ? round(v / pj, 2) : 0;
             const per40min = (v) => s.min ? round(v / s.min * 40, 2) : 0;
 
+            const xe = extras[String(p.id)] || { pjSec: 0, pjGF: 0, pjGC: 0, shifts: 0, shiftMin: 0 };
+            const oo = onoff[String(p.id)];
+            const onoffV = (oo && oo.onMin > 0 && oo.offMin > 0) ? round(((oo.onGF - oo.onGC) / oo.onMin - (oo.offGF - oo.offGC) / oo.offMin) * 40, 2) : 0;
             rows.push({
                 'NOM': p.name,
-                'PJ': pj,
-                'MIN TOTALS': s.min,
-                'MIN/PARTIT': per(s.min),
-                'TIT. 1A': s.tit1,
-                'TIT. 2A': s.tit2,
-                '% TITULAR': pj ? round((s.tit1 + s.tit2) / (pj * 2) * 100, 1) : 0,
+                'PARTITS JUGATS': pj,
+                'MINUTS TOTALS': s.min,
+                'MINUTS/PARTIT': per(s.min),
+                '+/- PER 40 MIN': per40min(difGA),
+                'GF A PISTA PER 40 MIN': per40min(s.gfp),
+                'GC A PISTA PER 40 MIN': per40min(s.gcp),
+                'G+A PER 40 MIN': per40min(ga),
+                'GOLS PER 40 MIN': per40min(s.gols),
+                'ASSIST PER 40 MIN': per40min(s.assist),
+                'G+A': ga,
                 'GOLS': s.gols,
                 'ASSIST': s.assist,
-                'G+A': ga,
+                '+/- (GF-GC A PISTA)': difGA,
+                'GF AMB ELL A PISTA': s.gfp,
+                'GC AMB ELL A PISTA': s.gcp,
+                '% DEL PARTIT JUGAT': pj ? round(s.min / (pj * 40) * 100, 1) : 0,
+                'ON/OFF PER 40 MIN': onoffV,
+                '% PARTICIPACIÓ EN GOLS': s.gfp ? round(ga / s.gfp * 100, 1) : 0,
+                'MIN EN 5V4': round(xe.pjSec / 60, 1),
+                'GF EN 5V4': xe.pjGF,
+                'GC EN 5V4': xe.pjGC,
+                'TORN MITJÀ (MIN)': xe.shifts ? round(xe.shiftMin / xe.shifts, 1) : 0,
+                'TORNS/PARTIT': pj ? round(xe.shifts / pj, 1) : 0,
                 'GOLS/PARTIT': per(s.gols),
                 'G+A/PARTIT': per(ga),
-                'GF EN PISTA': s.gfp,
-                'GC EN PISTA': s.gcp,
-                'DIF. G+A EN PISTA': difGA,
-                'DIF. G+A/PARTIT': per(difGA),
-                'DIF. G+A/40MIN': per40min(difGA),
-                'GF/40MIN': per40min(s.gfp),
-                'GC/40MIN': per40min(s.gcp),
-                '% MIN/40MIN': pj ? round(s.min / (pj * 40) * 100, 1) : 0,
+                '+/- PER PARTIT': per(difGA),
+                'TITULAR 1A PART': s.tit1,
+                'TITULAR 2A PART': s.tit2,
+                '% DE TITULARITAT': pj ? round((s.tit1 + s.tit2) / (pj * 2) * 100, 1) : 0,
                 '_ga': ga, '_dif': difGA // auxiliars per als rànquings
             });
         });
@@ -7921,8 +8014,8 @@
                 row[rankCol] = lastRank;
             });
         };
-        rankBy('_dif', 'RANK +/-');
-        rankBy('_ga', 'RANK G+A');
+        rankBy('_dif', 'POSICIÓ +/-');
+        rankBy('_ga', 'POSICIÓ G+A');
         rows.forEach(r => { delete r._ga; delete r._dif; });
 
         const columns = ['NOM'].concat(SEASON_STAT_COLUMNS);
@@ -8995,12 +9088,12 @@
         sel.innerHTML = r.numeric.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
         if (prev && r.numeric.includes(prev)) sel.value = prev;
         else {
-            const def = r.numeric.find(n => key(n) === 'mintotals') || r.numeric.find(n => key(n) === 'gols') || r.numeric[0];
+            const def = r.numeric.find(n => key(n) === 'minutstotals') || r.numeric.find(n => key(n) === 'gols') || r.numeric[0];
             if (def) sel.value = def;
         }
 
         if (statsSort.col === null || !r.columns.includes(statsSort.col)) {
-            statsSort = { col: statCol('mintotals') || r.numeric[0] || r.columns[0], dir: -1 };
+            statsSort = { col: statCol('minutstotals') || r.numeric[0] || r.columns[0], dir: -1 };
         }
         renderStatsTable();
         renderStatsChart();
@@ -9089,7 +9182,7 @@
             .sort((a, b) => b.value - a.value);
 
         // Mètriques ràpides
-        const quick = ['mintotals', 'gols', 'assist', 'ga', 'minpartit', 'titular'];
+        const quick = ['minutstotals', 'gols', 'assist', 'ga', 'minutspartit', 'per40min'];
         const idxs = []; r.numeric.forEach((n, i) => { if (quick.includes(key(n)) || n === metric) idxs.push(i); });
         chips.innerHTML = idxs.map(i => `<button type="button" class="stm-chip${r.numeric[i] === metric ? ' on' : ''}" onclick="setStatsMetric(${i})">${esc(r.numeric[i])}</button>`).join('');
 
@@ -9135,7 +9228,7 @@
     function renderStatsConcentration(data, metric) {
         const box = document.getElementById('stats-conc'), lab = document.getElementById('stats-conc-label');
         if (!box) return;
-        const additive = !/[\/%]|dif|ratio|mitj/i.test(metric) && data.every(d => d.value >= 0);
+        const additive = !/[\/%]|dif|ratio|mitj|per 40|particip|torn|posici/i.test(metric) && data.every(d => d.value >= 0);
         if (!additive) {
             lab.innerText = '';
             box.innerHTML = `<p class="text-xs text-slate-500">Aquesta mètrica no és acumulable. Tria Min totals, Gols, Assist, G+A… per veure quant depèn l'equip de cada jugador.</p>`;
@@ -9190,7 +9283,7 @@
     function renderStatsQuintets() {
         const box = document.getElementById('stats-quint'); if (!box) return;
         const r = statsData().resum;
-        const gfC = r && statCol('gfenpista'), gcC = r && statCol('gcenpista'), mnC = r && statCol('mintotals');
+        const gfC = r && statCol('gfambellapista'), gcC = r && statCol('gcambellapista'), mnC = r && statCol('minutstotals');
         if (!r || !gfC || !gcC) { box.innerHTML = `<p class="text-xs text-slate-500">Encara no hi ha dades de GF/GC en pista.</p>`; return; }
         const rows = r.rows.map(row => ({ p: playerByLabel(row[r.labelCol]), gf: +row[gfC] || 0, gc: +row[gcC] || 0, min: mnC ? (+row[mnC] || 0) : 0 })).filter(x => x.p);
         const maxMin = Math.max(0, ...rows.map(x => x.min)), thr = Math.max(5, maxMin * 0.15);
@@ -11882,7 +11975,7 @@
         const cards = [];
         const push = (icon, label, v, tone) => { if (v !== null && v !== undefined) cards.push({ icon, label, v: fmt(v), tone: tone || 'text-white' }); };
         push('shirt', 'Partits', val('pj', 'partitsjugats', 'partits') ?? (pmet.partits || null));
-        push('clock', 'Minuts', val('mintotals', 'minuts', 'minutstotals') ?? (pmet.minuts || null));
+        push('clock', 'Minuts', val('minutstotals', 'minuts') ?? (pmet.minuts || null));
         push('target', 'Gols', val('gols') ?? pmet.gols, 'text-emerald-400');
         push('handshake', 'Assist.', val('assist', 'assistencies') ?? pmet.assist, 'text-emerald-400');
         box.classList.remove('hidden');
@@ -15145,7 +15238,7 @@
     }
     function playerAnswer(p, n) {
         const row = statsRowForPlayer(p);
-        const g = statFor(row, 'gols'), a = statFor(row, 'assist', 'assistencies'), mi = statFor(row, 'mintotals', 'minuts', 'minutstotals'), pj = statFor(row, 'pj', 'partitsjugats', 'partits');
+        const g = statFor(row, 'gols'), a = statFor(row, 'assist', 'assistencies'), mi = statFor(row, 'minutstotals', 'minuts'), pj = statFor(row, 'pj', 'partitsjugats', 'partits');
         if (/\bgol/.test(n)) return `${p.name} ha fet ${g == null ? 0 : g} gols${a != null ? ` i ${a} assistències` : ''}.`;
         if (/assist/.test(n)) return `${p.name} porta ${a == null ? 0 : a} assistències.`;
         if (/minut/.test(n)) return `${p.name} ha jugat ${mi == null ? 0 : mi} minuts${pj != null ? ` en ${pj} partits` : ''}.`;
@@ -15382,7 +15475,7 @@
     /* rànquings d'estadística */
     function rankAnswer(n) {
         const asc = /\bmenys\b|pitjor|ultim/.test(n);
-        const defs = [[/gol/, ['gols'], 'gols'], [/assist(?!encia)/, ['assist', 'assistencies'], 'assistències'], [/minut/, ['mintotals', 'minuts', 'minutstotals'], 'minuts'], [/partit/, ['pj', 'partitsjugats', 'partits'], 'partits jugats']];
+        const defs = [[/gol/, ['gols'], 'gols'], [/assist(?!encia)/, ['assist', 'assistencies'], 'assistències'], [/minut/, ['minutstotals', 'minuts'], 'minuts'], [/partit/, ['pj', 'partitsjugats', 'partits'], 'partits jugats']];
         const d = defs.find(x => x[0].test(n));
         const k = ordinalN(n) || (/\b(maxim|millor|pitxitxi|qui ha|qui te|quin jugador|qui es)\b/.test(n) && !/\b(top|ranking|classificacio|primers)\b/.test(n) ? 1 : 5);
         if (d) {
@@ -15657,7 +15750,7 @@ ${userText}`;
             const parts = q.split(/\s+(?:i|amb|vs\.?|versus|contra|y)\s+|,/i).map(s => s.trim()).filter(Boolean);
             const found = []; parts.forEach(s => { const r = resolvePersonsInText(s); if (r.length === 1 && !found.includes(r[0])) found.push(r[0]); });
             if (found.length >= 2) {
-                const line = p => { const row = statsRowForPlayer(p); const g = (k) => { const v = statFor(row, ...k); return v == null ? 0 : v; }; const at = seasonAttendance(p); return `• ${aBold(shortName(p))}: ${g(['gols'])} gols · ${g(['assist', 'assistencies'])} assist. · ${g(['mintotals', 'minuts', 'minutstotals'])} min · ${g(['pj', 'partitsjugats', 'partits'])} partits${at.total ? ' · ' + at.pct + '% assist.' : ''}`; };
+                const line = p => { const row = statsRowForPlayer(p); const g = (k) => { const v = statFor(row, ...k); return v == null ? 0 : v; }; const at = seasonAttendance(p); return `• ${aBold(shortName(p))}: ${g(['gols'])} gols · ${g(['assist', 'assistencies'])} assist. · ${g(['minutstotals', 'minuts'])} min · ${g(['pj', 'partitsjugats', 'partits'])} partits${at.total ? ' · ' + at.pct + '% assist.' : ''}`; };
                 return done('stats', { text: found.slice(0, 3).map(line).join('\n') });
             }
         }
@@ -15712,7 +15805,7 @@ ${userText}`;
         L.push('JUGADORS (dorsal · nom · posició · assistència% · gols · assist · minuts · partits):');
         state.players.forEach(p => {
             const row = statsRowForPlayer(p), at = seasonAttendance(p);
-            const g = statFor(row, 'gols'), a = statFor(row, 'assist', 'assistencies'), mi = statFor(row, 'mintotals', 'minuts', 'minutstotals'), pj = statFor(row, 'pj', 'partitsjugats', 'partits');
+            const g = statFor(row, 'gols'), a = statFor(row, 'assist', 'assistencies'), mi = statFor(row, 'minutstotals', 'minuts'), pj = statFor(row, 'pj', 'partitsjugats', 'partits');
             L.push(`- ${p.dorsal != null ? p.dorsal : '—'} · ${p.name} · ${p.posicio || '—'} · ${at.total ? at.pct + '%' : '—'} · ${g == null ? '—' : g} · ${a == null ? '—' : a} · ${mi == null ? '—' : mi} · ${pj == null ? '—' : pj}`);
         });
         if (state.weekly && state.weekly.length) L.push('CÀRREGA PER MICROCICLE (UC): ' + state.weekly.map(w => `${w.name}=${w.uc}`).join(', '));
@@ -20969,6 +21062,62 @@ ${userText}`;
             lucide.createIcons();
         };
 
+        /* ---- Connexions de l'equip (només entrenadors; la taula `connexions` té RLS) ---- */
+        window.closeConnexions = function () { document.getElementById('connexions-modal').classList.add('hidden'); };
+        window.toggleConnexioUsuari = function (id) { const el = document.getElementById('conn-det-' + id); if (el) el.classList.toggle('hidden'); };
+        window.openConnexions = async function () {
+            const modal = document.getElementById('connexions-modal'), body = document.getElementById('connexions-body');
+            const escC = v => String(v == null ? '' : v).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+            modal.classList.remove('hidden');
+            body.innerHTML = '<p class="text-xs text-slate-500">Carregant…</p>';
+            const [rolsR, conR] = await Promise.all([
+                sb.from('usuari_equip_rol').select('usuari_id, rol, jugador_blob_id, usuaris(nom, email)').eq('equip_id', window.CFSE_EQUIP_ID),
+                sb.from('connexions').select('usuari_id, at, versio, dispositiu').eq('equip_id', window.CFSE_EQUIP_ID).order('at', { ascending: false }).limit(1500)
+            ]);
+            if (rolsR.error || conR.error) { body.innerHTML = '<p class="text-xs text-rose-400">No s\'han pogut carregar les connexions: ' + escC((rolsR.error || conR.error).message) + '</p>'; return; }
+            const byUser = {};
+            (conR.data || []).forEach(c => { (byUser[c.usuari_id] = byUser[c.usuari_id] || []).push(c); });
+            const ago = iso => {
+                const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+                if (mins < 2) return 'ara mateix';
+                if (mins < 60) return 'fa ' + mins + ' min';
+                if (mins < 60 * 24) return 'fa ' + Math.round(mins / 60) + ' h';
+                const d = Math.round(mins / 1440); return d === 1 ? 'ahir' : 'fa ' + d + ' dies';
+            };
+            const fmt = iso => new Date(iso).toLocaleString('ca-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+            const ROL = { entrenador: 'Entrenador', coordinador: 'Coordinador', jugador: 'Jugador' };
+            const verBadge = v => !v
+                ? '<span class="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 text-[10px] font-semibold">versió antiga</span>'
+                : (v === APP_VERSION
+                    ? '<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[10px] font-semibold">' + escC(v) + '</span>'
+                    : '<span class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[10px] font-semibold">' + escC(v) + '</span>');
+            const people = (rolsR.data || []).map(r => {
+                const pl = r.jugador_blob_id && typeof playerById === 'function' ? playerById(r.jugador_blob_id) : null;
+                const nom = (pl && (pl.name || pl.nom)) || (r.usuaris && (r.usuaris.nom || r.usuaris.email)) || r.usuari_id;
+                const list = byUser[r.usuari_id] || [];
+                return { id: r.usuari_id, nom, rol: r.rol, list, last: list[0] ? new Date(list[0].at).getTime() : 0 };
+            }).sort((a, b) => b.last - a.last || String(a.nom).localeCompare(String(b.nom)));
+            if (!people.length) { body.innerHTML = '<p class="text-xs text-slate-500">No hi ha usuaris.</p>'; return; }
+            const week = Date.now() - 7 * 864e5;
+            body.innerHTML = people.map(u => {
+                const l = u.list[0];
+                const n7 = u.list.filter(c => new Date(c.at).getTime() > week).length;
+                const idSafe = String(u.id).replace(/[^a-z0-9]/gi, '');
+                return `<div class="rounded-xl border border-slate-800 bg-slate-950/60">
+                    <button type="button" onclick="toggleConnexioUsuari('${idSafe}')" class="w-full text-left px-3 py-2.5 flex items-center gap-3">
+                        <div class="min-w-0 flex-1">
+                            <p class="text-sm font-semibold text-slate-100 truncate">${escC(u.nom)} <span class="text-[10px] font-medium text-slate-500 ml-1">${escC(ROL[u.rol] || u.rol)}</span></p>
+                            <p class="text-[11px] text-slate-500">${l ? escC(ago(l.at)) + ' · ' + escC(fmt(l.at)) + (l.dispositiu ? ' · ' + escC(l.dispositiu) : '') + ' · ' + n7 + (n7 === 1 ? ' connexió' : ' connexions') + ' els últims 7 dies' : 'Encara sense registre'}</p>
+                        </div>
+                        ${l ? verBadge(l.versio) : ''}
+                    </button>
+                    <div id="conn-det-${idSafe}" class="hidden border-t border-slate-800 px-3 py-2 space-y-1">
+                        ${u.list.slice(0, 20).map(c => `<div class="flex items-center justify-between gap-2 text-[11px] text-slate-400"><span>${escC(fmt(c.at))}${c.dispositiu ? ' · ' + escC(c.dispositiu) : ''}</span>${verBadge(c.versio)}</div>`).join('') || '<p class="text-[11px] text-slate-600">Cap connexió registrada.</p>'}
+                    </div>
+                </div>`;
+            }).join('');
+        };
+
         window.closeAppConfig = function () {
             document.getElementById('app-config-modal').classList.add('hidden');
             applyClubColor(cfgClubCache?.color_principal || '#992438');
@@ -22406,7 +22555,7 @@ ${userText}`;
 <script id="player-photos" type="application/json">{"xavi roca": "jugadors/xavi-roca.webp?v=1", "xavi moya": "jugadors/xavi-moya.webp?v=1", "marti ortega": "jugadors/marti-ortega.webp?v=1", "jan planas": "jugadors/jan-planas.webp?v=1", "oriol domenech": "jugadors/oriol-domenech.webp?v=1", "hugo mila": "jugadors/hugo-mila.webp?v=1", "enrique lobato": "jugadors/enrique-lobato.webp?v=1", "derek buro": "jugadors/derek-buro.webp?v=1", "arnau lalmolda": "jugadors/arnau-lalmolda.webp?v=1", "aleix estanyol": "jugadors/aleix-estanyol.webp?v=1", "gerard santalices": "jugadors/gerard-santalices.webp?v=1", "adam el bassiri": "jugadors/adam-el-bassiri.webp?v=1", "mario chamorro": "jugadors/mario-chamorro.webp?v=1", "__silhouette": "jugadors/silueta.webp?v=1"}</script>
 <script>
 /* ===== PWA: service worker, versió i avís d'actualització ===== */
-const APP_VERSION = '2026.11.29-a';
+const APP_VERSION = '2026.12.01-c';
 (function () {
     const lab = document.getElementById('app-version'); if (lab) lab.textContent = 'NurvKor · v' + APP_VERSION;
     if (!('serviceWorker' in navigator) || !/^https?:$/.test(location.protocol)) return;
