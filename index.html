@@ -73,6 +73,38 @@
         ::-webkit-scrollbar-thumb:hover { background: #4d4d4d; }
         .drop-active { border-color: #10b981 !important; background: rgba(16,185,129,0.06) !important; }
         body.mode-player .coach-only { display: none !important; }
+
+        /* ===== Popup de detall del dia (finestra flotant / full des de baix) ===== */
+        #sd-backdrop { position: fixed; inset: 0; z-index: 59; background: rgba(0,0,0,.58); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); animation: sdFade .16s ease-out; }
+        #sd-backdrop.hidden { display: none; }
+        #session-detail-panel { position: fixed; z-index: 60; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(920px, calc(100vw - 2rem)); max-height: calc(100vh - 3rem); overflow-y: auto; overscroll-behavior: contain; box-shadow: 0 24px 64px -12px rgba(0,0,0,.75), 0 0 0 1px rgba(255,255,255,.06); animation: sdIn .18s cubic-bezier(.2,.8,.2,1); outline: none; }
+        #session-detail-panel.hidden { display: none; }
+        #sd-bar { position: absolute; left: 0; right: 0; top: 0; height: 5px; background: #3c4043; }
+        #sd-handle { display: none; width: 38px; height: 4px; border-radius: 4px; background: rgba(255,255,255,.18); margin: -.25rem auto .75rem; }
+        .sd-chip { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; padding: 2px 8px; border-radius: 6px; color: var(--ac, #9aa0a6); background: color-mix(in srgb, var(--ac, #9aa0a6) 14%, transparent); border: 1px solid color-mix(in srgb, var(--ac, #9aa0a6) 38%, transparent); }
+        .sd-ib { width: 40px; height: 40px; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; border-radius: .75rem; background: #1f2023; color: #cbd0d6; transition: background .15s, transform .1s; }
+        .sd-ib:hover { background: #2a2b2f; } .sd-ib:active { transform: scale(.94); }
+        .sd-ib.danger:hover { color: #fb7185; }
+        body.sd-open { overflow: hidden; }
+        @keyframes sdFade { from { opacity: 0 } to { opacity: 1 } }
+        @keyframes sdIn { from { opacity: 0; transform: translate(-50%, -48%) scale(.985) } to { opacity: 1; transform: translate(-50%, -50%) scale(1) } }
+        @keyframes sdUp { from { opacity: .6; transform: translateY(28px) } to { opacity: 1; transform: none } }
+        @media (max-width: 639px) {
+            #session-detail-panel { left: 0; right: 0; top: auto; bottom: 0; transform: none; width: 100%; max-height: 90vh; max-height: 90dvh; border-radius: 1.1rem 1.1rem 0 0 !important; padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom)) !important; animation: sdUp .22s cubic-bezier(.2,.8,.2,1); }
+            #sd-handle { display: block; }
+        }
+        @media (prefers-reduced-motion: reduce) { #session-detail-panel, #sd-backdrop { animation: none !important; } }
+        /* Arrossegar per moure un dia */
+        #calendar-wrapper [data-iso] { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+        .sd-drag-src { opacity: .38; }
+        .sd-drop { outline: 2px solid rgba(52,211,153,.95); outline-offset: -2px; background: rgba(16,185,129,.13) !important; }
+        #sd-ghost { position: fixed; z-index: 95; pointer-events: none; transform: translate(-50%, -140%); max-width: 62vw; padding: .45rem .75rem; border-radius: .75rem; background: #202124; border: 1px solid rgba(255,255,255,.16); color: #fff; font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 10px 28px rgba(0,0,0,.55); }
+        body.sd-dragging { cursor: grabbing; }
+        body.sd-dragging #cal-prev, body.sd-dragging #cal-next { outline: 1px dashed rgba(52,211,153,.6); }
+        #sd-undo { position: fixed; z-index: 90; left: 50%; bottom: calc(1rem + env(safe-area-inset-bottom)); transform: translate(-50%, 16px); opacity: 0; pointer-events: none; display: flex; align-items: center; gap: .75rem; max-width: calc(100vw - 1.5rem); padding: .4rem .5rem .4rem 1rem; border-radius: .9rem; background: #202124; border: 1px solid rgba(255,255,255,.14); color: #e8eaed; font-size: 12px; font-weight: 600; box-shadow: 0 12px 32px rgba(0,0,0,.6); transition: opacity .18s, transform .18s; }
+        #sd-undo.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+        #sd-undo .sd-undo-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        #sd-undo button { flex: 0 0 auto; min-height: 40px; padding: 0 .9rem; border-radius: .65rem; background: #2d2f33; color: #6ee7b7; font-weight: 800; font-size: 12px; }
         body.mode-coach .player-only { display: none !important; }
         .sticky1 thead th:nth-child(1), .sticky1 tbody td:nth-child(1) { position: sticky; left: 0; z-index: 2; }
         .sticky1 thead th:nth-child(1) { background-color: #191919; z-index: 4; }
@@ -2593,21 +2625,24 @@
                     </div>
                     <div class="flex items-center gap-1 w-full sm:w-auto">
                         <button onclick="toggleCalendarEdit()" id="cal-edit-btn" class="coach-only mr-2 inline-flex items-center gap-1.5 px-3 py-2.5 bg-slate-900 border border-slate-800 hover:bg-slate-800 text-slate-200 text-xs font-bold rounded-xl transition-all"><i data-lucide="pencil" class="w-3.5 h-3.5"></i><span id="cal-edit-label" class="hidden sm:inline">Edita objectius</span></button>
-                        <button onclick="calStep(-1)" aria-label="Mes anterior" class="w-9 h-9 shrink-0 rounded-xl bg-slate-900 border border-slate-800 hover:bg-slate-800 flex items-center justify-center text-slate-300 transition-all active:scale-95"><i data-lucide="chevron-left" class="w-4 h-4"></i></button>
+                        <button id="cal-prev" onclick="calStep(-1)" aria-label="Mes anterior" class="w-9 h-9 shrink-0 rounded-xl bg-slate-900 border border-slate-800 hover:bg-slate-800 flex items-center justify-center text-slate-300 transition-all active:scale-95"><i data-lucide="chevron-left" class="w-4 h-4"></i></button>
                         <select id="calendar-month-select" onchange="onMonthSelectChange()" class="flex-1 sm:flex-none bg-slate-900 border border-slate-800 rounded-xl px-4 py-2.5 text-xs font-semibold text-slate-200 focus:outline-none focus:border-emerald-500"></select>
-                        <button onclick="calStep(1)" aria-label="Mes següent" class="w-9 h-9 shrink-0 rounded-xl bg-slate-900 border border-slate-800 hover:bg-slate-800 flex items-center justify-center text-slate-300 transition-all active:scale-95"><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+                        <button id="cal-next" onclick="calStep(1)" aria-label="Mes següent" class="w-9 h-9 shrink-0 rounded-xl bg-slate-900 border border-slate-800 hover:bg-slate-800 flex items-center justify-center text-slate-300 transition-all active:scale-95"><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
                     </div>
                 </div>
 
                 <div id="calendar-wrapper" class="space-y-4"></div>
 
-                <div id="session-detail-panel" class="bg-gradient-to-r from-slate-900 to-slate-950 border border-slate-800 p-6 rounded-2xl hidden">
+                <div id="sd-backdrop" class="hidden" onclick="closeSessionPopup()"></div>
+                <div id="session-detail-panel" role="dialog" aria-modal="true" aria-labelledby="detail-title" tabindex="-1" class="bg-gradient-to-r from-slate-900 to-slate-950 border border-slate-800 p-6 rounded-2xl hidden">
+                    <div id="sd-bar"></div>
+                    <div id="sd-handle"></div>
                     <div class="flex flex-col md:flex-row md:items-start justify-between gap-4">
                         <div class="min-w-0">
                             <span id="detail-micro" class="text-xs font-bold text-emerald-400 uppercase tracking-wider"></span>
                             <h4 id="detail-title" class="text-lg sm:text-xl font-extrabold text-white mt-1 break-words"></h4>
                             <div id="detail-focus-badge" class="mt-1"></div>
-                            <p id="detail-date" class="text-xs text-slate-400 mt-1"></p>
+                            <div class="flex items-center gap-1.5 mt-1"><p id="detail-date" class="text-xs text-slate-400 min-w-0"></p><button type="button" onclick="sdEditDate()" aria-label="Canvia la data" title="Canvia la data" class="coach-only shrink-0 w-7 h-7 inline-flex items-center justify-center rounded-lg bg-slate-800/70 hover:bg-slate-700 text-slate-400 hover:text-emerald-400 transition-all"><i data-lucide="calendar-days" class="w-3.5 h-3.5"></i></button></div>
                         </div>
                         <div class="flex items-center gap-2 sm:gap-3 flex-wrap">
                             <div class="flex gap-2 sm:gap-3 flex-1 md:flex-none" id="detail-loadboxes">
@@ -2626,6 +2661,8 @@
                             </div>
                             <button onclick="openNarrationImportAndPaste()" class="coach-only shrink-0 inline-flex items-center gap-1.5 px-3 py-2.5 bg-slate-800 hover:bg-slate-700 text-emerald-400 text-xs font-bold rounded-xl transition-all"><i data-lucide="mic" class="w-3.5 h-3.5"></i><span>Des de Claude</span></button>
                             <button onclick="toggleDayEdit()" id="day-edit-btn" class="coach-only shrink-0 inline-flex items-center gap-1.5 px-3 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold rounded-xl transition-all"><i data-lucide="pencil" class="w-3.5 h-3.5"></i><span id="day-edit-label">Edita</span></button>
+                            <button type="button" onclick="sdDeleteFromRead()" id="sd-del-btn" aria-label="Elimina la sessió" title="Elimina la sessió" class="coach-only hidden sd-ib danger"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                            <button type="button" onclick="closeSessionPopup()" id="sd-close" aria-label="Tanca" title="Tanca (Esc)" class="sd-ib"><i data-lucide="x" class="w-4 h-4"></i></button>
                         </div>
                     </div>
 
@@ -2665,6 +2702,10 @@
                                             <button type="button" onclick="deSetFocus('defensiu')" id="de-focus-def" class="flex-1 py-2 text-[11px] font-bold transition-all">Defensiu</button>
                                         </div>
                                     </div>
+                                </div>
+                                <div>
+                                    <label for="de-date" class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Data</label>
+                                    <input id="de-date" type="date" class="mt-1 w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-emerald-500" style="color-scheme:dark">
                                 </div>
                                 <div>
                                     <label class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Nom de la sessió / esdeveniment</label>
@@ -12511,7 +12552,7 @@
             if (x0 === null) return;
             const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
             x0 = null;
-            if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.5) calStep(dx < 0 ? 1 : -1);
+            if (!window.__sdDrag && Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.5) calStep(dx < 0 ? 1 : -1);
         }, { passive: true });
     }
     let calendarEditMode = false;
@@ -12746,6 +12787,7 @@
             wrap.innerHTML = fallbackCalendarHTML();
         }
         wrap.querySelectorAll('[data-iso]').forEach(el => el.onclick = () => openSessionDetails(el.dataset.iso, { fromCalendar: true }));
+        try { setupCalendarDrag(); sdReapplySrc(); } catch (e) { console.warn('drag', e); }
         lucide.createIcons();
     }
 
@@ -13015,6 +13057,7 @@
                 : '';
         }
 
+        try { sdDecorate(s, lines, isoDate); } catch (e) { console.warn('sdDecorate', e); }
         // Sempre s'obre en mode lectura
         dayEditMode = false;
         document.getElementById('detail-view').classList.remove('hidden');
@@ -13023,12 +13066,318 @@
         const dbtn = document.getElementById('day-edit-btn'); if (dbtn) { dbtn.classList.remove('bg-emerald-600', 'text-white'); }
 
         const panel = document.getElementById('session-detail-panel');
-        panel.classList.remove('hidden');
-        panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        sdShow(panel);
         lucide.createIcons();
 
         // Si l'entrenador clica un dia buit al calendari, obre directament l'edició per afegir-hi.
         if (opts.fromCalendar && appRole !== 'player' && !s && !(lines && lines.length)) startDayEdit();
+    }
+
+    // ===== Popup de detall + moure dies (arrossegant o canviant la data) =====
+    let sdUndoSnap = null, sdUndoTimer = null, sdFormClean = '';
+    const sdSessionOf = isoD => state.sessions.find(x => x.iso === isoD) || sessionForDay(toDate(isoD)) || null;
+    const sdMcKey = micro => { const m = String(micro || '').match(/(\d+)/); return m ? 'MC' + m[1] : ''; };
+    const sdDayName = isoD => DAY_NAMES[(toDate(isoD).getDay() + 6) % 7];
+    const sdMicroOf = (isoD, s) => (s && s.microcicle) || weekMicroFor(isoD) || '';
+    function sdExOf(isoD, s) {
+        const key = sdMcKey(sdMicroOf(isoD, s)), dn = sdDayName(isoD);
+        const sheet = key && state.micros ? state.micros[key] : null;
+        return { key, dn, obj: (sheet && sheet[dn]) || null };
+    }
+    function sdHasData(isoD) {
+        if (!isoD || !toDate(isoD)) return false;
+        const s = sdSessionOf(isoD), l = dayContentFor(isoD) || [], e = sdExOf(isoD, s).obj;
+        return !!(s || l.length || (e && e.exercises && e.exercises.length));
+    }
+    function sdNameOf(isoD) {
+        const s = sdSessionOf(isoD), l = dayContentFor(isoD) || [];
+        return (s && s.esdeveniment) || l[0] || 'Dia';
+    }
+    const sdLabel = isoD => toDate(isoD).toLocaleDateString('ca-ES', { weekday: 'long', day: 'numeric', month: 'long' });
+
+    // Fotografia de tot el que "pertany" a un dia: sessió, continguts, exercicis i assistència.
+    function sdRead(isoD) {
+        const s = sdSessionOf(isoD), loc = dayLocation(isoD), ex = sdExOf(isoD, s);
+        return {
+            iso: isoD, s, sCopy: s ? { ...s } : null,
+            lines: loc ? (loc.week.content[loc.ci] || []).slice() : [],
+            ex: { key: ex.key, dn: ex.dn, obj: ex.obj ? JSON.parse(JSON.stringify(ex.obj)) : null },
+            att: state.players.map(p => (p.attendance && p.attendance[isoD] !== undefined) ? p.attendance[isoD] : undefined)
+        };
+    }
+    function sdClear(rec) {
+        const loc = dayLocation(rec.iso);
+        if (loc) loc.week.content[loc.ci] = [];
+        if (rec.ex.obj && rec.ex.key && state.micros && state.micros[rec.ex.key]) delete state.micros[rec.ex.key][rec.ex.dn];
+        state.players.forEach(p => { if (p.attendance) delete p.attendance[rec.iso]; });
+    }
+    function sdPlace(rec, toIso) {
+        if (rec.s) {
+            rec.s.iso = toIso; rec.s.date = toDate(toIso);
+            const wm = weekMicroFor(toIso); if (wm) rec.s.microcicle = wm;
+            if (rec.s.microcicle && !state.microOrder.includes(rec.s.microcicle)) state.microOrder.push(rec.s.microcicle);
+        }
+        const loc = dayLocation(toIso);
+        if (loc) loc.week.content[loc.ci] = rec.lines.slice();
+        if (rec.ex.obj) {
+            const micro = sdMicroOf(toIso, rec.s) || microcicleLabelForDate(toDate(toIso));
+            const key = sdMcKey(micro), dn = sdDayName(toIso);
+            if (key) {
+                if (!state.micros) state.micros = {};
+                if (!state.micros[key]) state.micros[key] = {};
+                state.micros[key][dn] = { ...JSON.parse(JSON.stringify(rec.ex.obj)), name: dn };
+            }
+        }
+        state.players.forEach((p, i) => { if (rec.att[i] !== undefined) { if (!p.attendance) p.attendance = {}; p.attendance[toIso] = rec.att[i]; } });
+    }
+    // Mou (o intercanvia) tot el dia. Retorna una instantània per poder desfer.
+    function moveDayData(fromIso, toIso, opts) {
+        opts = opts || {};
+        if (!fromIso || !toIso || fromIso === toIso) return null;
+        const A = sdRead(fromIso), B = sdRead(toIso);
+        const keys0 = Object.keys(state.micros || {});
+        sdClear(A); if (opts.swap) sdClear(B);
+        sdPlace(A, toIso); if (opts.swap) sdPlace(B, fromIso);
+        const post = [fromIso, toIso].map(i => { const x = sdExOf(i, sdSessionOf(i)); return { key: x.key, dn: x.dn }; });
+        const created = Object.keys(state.micros || {}).filter(k => !keys0.includes(k));
+        return { a: A, b: B, post, created, swap: !!opts.swap };
+    }
+    function undoMoveDay(snap) {
+        if (!snap) return false;
+        const refs = [snap.a.s, snap.b.s].filter(Boolean);
+        if (refs.some(r => !state.sessions.includes(r))) return false;   // l'estat s'ha recarregat: no és segur desfer
+        snap.post.forEach(p => { if (p.key && state.micros && state.micros[p.key]) delete state.micros[p.key][p.dn]; });
+        (snap.created || []).forEach(k => { if (state.micros[k] && !Object.keys(state.micros[k]).length) delete state.micros[k]; });
+        [snap.a, snap.b].forEach(r => { if (r.s && r.sCopy) Object.assign(r.s, r.sCopy); });
+        [snap.a, snap.b].forEach(r => {
+            const loc = dayLocation(r.iso);
+            if (loc) loc.week.content[loc.ci] = r.lines.slice();
+            if (r.ex.obj && r.ex.key) {
+                if (!state.micros) state.micros = {};
+                if (!state.micros[r.ex.key]) state.micros[r.ex.key] = {};
+                state.micros[r.ex.key][r.ex.dn] = JSON.parse(JSON.stringify(r.ex.obj));
+            }
+            state.players.forEach((p, i) => { if (!p.attendance) return; if (r.att[i] === undefined) delete p.attendance[r.iso]; else p.attendance[r.iso] = r.att[i]; });
+        });
+        return true;
+    }
+    // Comprovacions i avisos comuns (arrossegar i canvi de data). Retorna {ok, swap}.
+    function sdPlanMove(from, to) {
+        const occupied = sdHasData(to);
+        if ((dayContentFor(from) || []).length && !dayLocation(to)) { toast('El dia de destí no és dins cap setmana del calendari: no es poden moure els continguts de la Periodització.'); return { ok: false }; }
+        if (occupied && (dayContentFor(to) || []).length && !dayLocation(from)) { toast('El dia d\'origen no és dins cap setmana del calendari: no es pot intercanviar.'); return { ok: false }; }
+        const sf = sdSessionOf(from), st = sdSessionOf(to);
+        const warn = [];
+        if (sf && isMatch(sf.esdeveniment)) warn.push('«' + sf.esdeveniment + '» és un PARTIT: es canviarà la seva data al calendari.');
+        if (occupied && st && isMatch(st.esdeveniment)) warn.push('«' + st.esdeveniment + '» (el ' + sdLabel(to) + ') és un PARTIT i passarà al ' + sdLabel(from) + '.');
+        if (occupied || warn.length) {
+            const head = occupied ? `El ${sdLabel(to)} ja té contingut («${sdNameOf(to)}»). Vols INTERCANVIAR els dos dies?` : `Moure «${sdNameOf(from)}» al ${sdLabel(to)}?`;
+            if (!confirm(head + (warn.length ? '\n\n' + warn.join('\n') : '') + '\n\nEs mouen la sessió, els continguts del dia, els exercicis i l\'assistència.')) return { ok: false };
+        }
+        return { ok: true, swap: occupied };
+    }
+    function sdAfterMove() {
+        saveSoon();
+        renderCalendar();
+        try { renderNextSession(); } catch (e) {}
+    }
+    function sdRequestMove(from, to) {
+        if (!from || !to || from === to || !toDate(to)) return;
+        const plan = sdPlanMove(from, to);
+        if (!plan.ok) return;
+        const snap = moveDayData(from, to, { swap: plan.swap });
+        sdAfterMove();
+        sdShowUndo(snap, (plan.swap ? 'Dies intercanviats' : 'Mogut') + ' · ' + sdLabel(to));
+    }
+    // Canvi de data des de l'edició del popup.
+    function sdApplyDateChange() {
+        const inp = document.getElementById('de-date');
+        if (!inp || !dayDraft) return true;
+        const to = inp.value, from = dayDraft.iso;
+        if (!to || !toDate(to)) { toast('Cal indicar una data vàlida.'); return false; }
+        if (to === from) return true;
+        if (!sdHasData(from)) {   // dia nou encara sense dades: només canvia el destí del desat
+            if (sdHasData(to)) { toast('Aquest dia ja té contingut: obre\'l i edita\'l des d\'allà.'); return false; }
+            dayDraft.iso = to;
+            return true;
+        }
+        const plan = sdPlanMove(from, to);
+        if (!plan.ok) return false;
+        const fieldMicro = document.getElementById('de-micro').value.trim();
+        const origMicro = sdMicroOf(from, sdSessionOf(from));
+        const snap = moveDayData(from, to, { swap: plan.swap });
+        dayDraft.iso = to;
+        if (fieldMicro === origMicro) document.getElementById('de-micro').value = weekMicroFor(to) || microcicleLabelForDate(toDate(to));
+        window.__sdPendingUndo = snap;
+        return true;
+    }
+    function sdEditDate() {
+        if (appRole === 'player') return;
+        if (!dayEditMode) startDayEdit();
+        setTimeout(() => { const i = document.getElementById('de-date'); if (i) { i.focus(); try { i.showPicker && i.showPicker(); } catch (e) {} } }, 40);
+    }
+    function sdDeleteFromRead() {
+        if (!currentDayIso) return;
+        dayDraft = { iso: currentDayIso };
+        deleteDaySession();
+    }
+
+    // ----- Popup -----
+    function sdShow(panel) {
+        const bd = document.getElementById('sd-backdrop');
+        if (panel.parentNode !== document.body) { document.body.appendChild(bd); document.body.appendChild(panel); }   // fora de l'arbre amb transform: fixed fiable
+        bd.classList.remove('hidden');
+        panel.classList.remove('hidden');
+        panel.scrollTop = 0;
+        document.body.classList.add('sd-open');
+        try { panel.focus({ preventScroll: true }); } catch (e) {}
+    }
+    function sdDecorate(s, lines, isoD) {
+        const hasLines = !!(lines && lines.length);
+        const match = !!(s && isMatch(s.esdeveniment));
+        const low = !!(s && !match && s.intensitat != null && s.intensitat < 5);
+        const ac = s ? (match ? '#6366f1' : (low ? '#06b6d4' : '#10b981')) : (hasLines ? '#6b7280' : '#3c4043');
+        const rest = !!(s && typeof isRestSession === 'function' && isRestSession(s));
+        const kind = s ? (match ? 'Partit' : (rest ? 'Descans' : 'Entrenament')) : (hasLines ? 'Periodització' : 'Dia buit');
+        const bar = document.getElementById('sd-bar'); if (bar) bar.style.background = ac;
+        const fb = document.getElementById('detail-focus-badge');
+        if (fb) { fb.className = 'mt-1.5 flex flex-wrap items-center gap-1.5'; fb.innerHTML = `<span class="sd-chip" style="--ac:${ac}">${kind}</span>` + fb.innerHTML; }
+        const del = document.getElementById('sd-del-btn'); if (del) del.classList.toggle('hidden', !state.sessions.some(x => x.iso === isoD));
+    }
+    function sdFormSnap() {
+        const v = id => { const e = document.getElementById(id); return e ? e.value : ''; };
+        return JSON.stringify([dayDraft && dayDraft.lines, dayDraft && dayDraft.exercises, v('de-event'), v('de-micro'), v('de-content'), v('de-date'), dayDraft && dayDraft.type, dayDraft && dayDraft.focus]);
+    }
+    function sdMarkClean() { try { sdFormClean = sdFormSnap(); } catch (e) { sdFormClean = ''; } }
+    function sdPopupOpen() { const p = document.getElementById('session-detail-panel'); return !!(p && !p.classList.contains('hidden')); }
+    function closeSessionPopup(force) {
+        const p = document.getElementById('session-detail-panel');
+        if (!p || p.classList.contains('hidden')) return;
+        if (!force && dayEditMode) {
+            let dirty = true; try { dirty = sdFormSnap() !== sdFormClean; } catch (e) {}
+            if (dirty && !confirm('Tens canvis sense desar. Vols tancar igualment?')) return;
+        }
+        p.classList.add('hidden');
+        const bd = document.getElementById('sd-backdrop'); if (bd) bd.classList.add('hidden');
+        document.body.classList.remove('sd-open');
+        dayEditMode = false; dayDraft = null;
+    }
+    document.addEventListener('keydown', e => {
+        if (e.key !== 'Escape') return;
+        if (window.__sdCancelDrag && window.__sdCancelDrag()) { e.preventDefault(); return; }
+        if (sdPopupOpen()) { e.preventDefault(); closeSessionPopup(); }
+    });
+
+    // ----- Desfer -----
+    function sdShowUndo(snap, text) {
+        if (!snap) return;
+        sdUndoSnap = snap;
+        let b = document.getElementById('sd-undo');
+        if (!b) { b = document.createElement('div'); b.id = 'sd-undo'; b.setAttribute('role', 'status'); document.body.appendChild(b); }
+        b.innerHTML = '<span class="sd-undo-t"></span><button type="button">Desfés</button>';
+        b.querySelector('.sd-undo-t').textContent = text;
+        b.querySelector('button').onclick = () => {
+            const ok = undoMoveDay(sdUndoSnap);
+            sdUndoSnap = null; b.classList.remove('on'); clearTimeout(sdUndoTimer);
+            if (ok) { sdAfterMove(); toast('Canvi desfet.'); } else toast('No s\'ha pogut desfer (les dades s\'han recarregat).');
+        };
+        requestAnimationFrame(() => b.classList.add('on'));
+        clearTimeout(sdUndoTimer);
+        sdUndoTimer = setTimeout(() => { b.classList.remove('on'); sdUndoSnap = null; }, 9000);
+    }
+
+    // ----- Arrossegar un dia a un altre (ratolí: moviment; tàctil: pulsació llarga) -----
+    function sdReapplySrc(isoD) {
+        const iso0 = isoD || window.__sdSrcIso; if (!iso0) return;
+        const wrap = document.getElementById('calendar-wrapper'); if (!wrap) return;
+        const el = wrap.querySelector('[data-iso="' + iso0 + '"]'); if (el) el.classList.add('sd-drag-src');
+    }
+    function setupCalendarDrag() {
+        const wrap = document.getElementById('calendar-wrapper');
+        if (!wrap || wrap.__sdDrag) return;
+        wrap.__sdDrag = true;
+        const HOLD = 380, MOVE = 6, CANCEL = 10;
+        let st = null, ghost = null, edgeT = null, hopT = null, hopDir = 0;
+
+        function clearVisuals() {
+            clearTimeout(hopT); hopT = null; hopDir = 0; clearInterval(edgeT); edgeT = null;
+            if (ghost) { ghost.remove(); ghost = null; }
+            document.body.classList.remove('sd-dragging');
+            wrap.querySelectorAll('.sd-drag-src,.sd-drop').forEach(el => el.classList.remove('sd-drag-src', 'sd-drop'));
+            window.__sdSrcIso = null;
+        }
+        function start() {
+            if (!st || st.active) return;
+            st.active = true; window.__sdDrag = true; window.__sdSrcIso = st.iso;
+            ghost = document.createElement('div'); ghost.id = 'sd-ghost'; ghost.textContent = '⇄ ' + sdNameOf(st.iso);
+            document.body.appendChild(ghost);
+            document.body.classList.add('sd-dragging');
+            sdReapplySrc(st.iso);
+            try { navigator.vibrate && navigator.vibrate(12); } catch (e) {}
+            track(st.px, st.py);
+        }
+        function track(px, py) {
+            if (!st || !st.active) return;
+            ghost.style.left = px + 'px'; ghost.style.top = py + 'px';
+            const el = document.elementFromPoint(px, py);
+            const tgt = el && el.closest ? el.closest('#calendar-wrapper [data-iso]') : null;
+            if (tgt !== st.over) {
+                if (st.over) st.over.classList.remove('sd-drop');
+                st.over = null;
+                if (tgt && tgt.dataset.iso !== st.iso) { tgt.classList.add('sd-drop'); st.over = tgt; }
+            }
+            // Fletxes del calendari: mantenir-hi el dit/cursor canvia de setmana o mes.
+            const arrow = el && el.closest ? el.closest('#cal-prev,#cal-next') : null;
+            const dir = arrow ? (arrow.id === 'cal-prev' ? -1 : 1) : 0;
+            if (dir !== hopDir) {
+                clearTimeout(hopT); hopT = null; hopDir = dir;
+                if (dir) { const hop = () => { calStep(dir); st && (st.over = null); sdReapplySrc(); hopT = setTimeout(hop, 850); }; hopT = setTimeout(hop, 650); }
+            }
+            // Auto-scroll vertical prop de les vores.
+            const H = window.innerHeight, ev = py < 70 ? -1 : (py > H - 70 ? 1 : 0);
+            st.edge = ev;
+            if (ev && !edgeT) edgeT = setInterval(() => { if (st && st.edge) window.scrollBy(0, st.edge * 14); }, 16);
+            if (!ev && edgeT) { clearInterval(edgeT); edgeT = null; }
+        }
+        function finish(drop) {
+            if (!st) return false;
+            clearTimeout(st.timer);
+            const was = st.active, tgt = st.over, from = st.iso;
+            st = null;
+            clearVisuals();
+            if (was) {
+                setTimeout(() => { window.__sdDrag = false; }, 450);
+                if (drop && tgt) sdRequestMove(from, tgt.dataset.iso);
+            }
+            return was;
+        }
+        window.__sdCancelDrag = () => (st && st.active) ? finish(false) : false;
+
+        wrap.addEventListener('pointerdown', e => {
+            if (appRole === 'player' || calendarEditMode || st) return;
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            if (e.target.closest && e.target.closest('input,select,textarea,a')) return;
+            const cell = e.target.closest ? e.target.closest('[data-iso]') : null;
+            if (!cell || !wrap.contains(cell) || !sdHasData(cell.dataset.iso)) return;
+            st = { id: e.pointerId, iso: cell.dataset.iso, x: e.clientX, y: e.clientY, px: e.clientX, py: e.clientY, active: false, type: e.pointerType, timer: null, over: null, edge: 0 };
+            if (e.pointerType !== 'mouse') st.timer = setTimeout(start, HOLD);
+        });
+        document.addEventListener('pointermove', e => {
+            if (!st || e.pointerId !== st.id) return;
+            st.px = e.clientX; st.py = e.clientY;
+            const d = Math.hypot(e.clientX - st.x, e.clientY - st.y);
+            if (!st.active) {
+                if (st.type === 'mouse') { if (d > MOVE) start(); }
+                else if (d > CANCEL) { clearTimeout(st.timer); st = null; }   // és un scroll o un lliscament: no és arrossegar
+                return;
+            }
+            track(e.clientX, e.clientY);
+        });
+        document.addEventListener('pointerup', e => { if (st && e.pointerId === st.id) finish(true); });
+        document.addEventListener('pointercancel', e => { if (st && e.pointerId === st.id) finish(false); });
+        document.addEventListener('touchmove', e => { if (st && st.active && e.cancelable) e.preventDefault(); }, { passive: false });
+        wrap.addEventListener('contextmenu', e => { if (st || window.__sdDrag) e.preventDefault(); });
+        wrap.addEventListener('click', e => { if (window.__sdDrag) { e.stopPropagation(); e.preventDefault(); } }, true);
     }
 
     function dayContentFor(isoDate) {
@@ -13084,6 +13433,7 @@
 
         // Omple els camps
         document.getElementById('de-event').value = dayDraft.event;
+        { const dd = document.getElementById('de-date'); if (dd) dd.value = iso0; }
         document.getElementById('de-micro').value = dayDraft.micro;
         // de-volum/de-inten són només lectura: es calculen des dels exercicis.
         document.getElementById('de-content').value = dayDraft.content;
@@ -13102,6 +13452,7 @@
         document.getElementById('day-edit-label').innerText = 'Tanca edició';
         const dbtn = document.getElementById('day-edit-btn'); dbtn.classList.add('bg-emerald-600', 'text-white');
         lucide.createIcons();
+        sdMarkClean();
     }
 
     function renderDeLines() {
@@ -13178,6 +13529,7 @@
 
     function saveDayEdit() {
         if (!dayDraft) return;
+        if (!sdApplyDateChange()) return;   // canvi de data des del popup (mou el dia sencer)
         const iso0 = dayDraft.iso;
         const date = toDate(iso0);
         const micro = document.getElementById('de-micro').value.trim();
@@ -13244,6 +13596,7 @@
         renderCalendar();
         openSessionDetails(iso0);   // torna a lectura amb les dades noves
         toast('Dia desat.');
+        if (window.__sdPendingUndo) { try { document.getElementById('toast').classList.add('hidden'); } catch (e) {} sdShowUndo(window.__sdPendingUndo, 'Dia desat i mogut'); window.__sdPendingUndo = null; }
     }
 
     function microSheetFor(micro) {
@@ -15033,6 +15386,7 @@
         if (appRole === 'player' && (tabId === 'plantilla' || tabId === 'minutatge' || tabId === 'convocatories' || tabId === 'rivals')) tabId = 'inici';
         if (appRole === 'player' && (window.CFSE_MODULS_OCULTS_JUGADOR || []).includes(tabId)) tabId = 'inici';
         if (appRole !== 'player' && tabId === 'inici') tabId = 'plantilla';
+        try { closeSessionPopup(true); } catch (e) {}
         closeSidebar();
         try { if (!previewMode && window.CFSE_EQUIP_ID && document.getElementById('tab-' + tabId)) localStorage.setItem(nkTabKey(), tabId); } catch (e) {}
         try { nkPlaceHeader(tabId); } catch (e) {}
