@@ -1,9 +1,9 @@
 // NurvKor service worker — puja VERSION a cada publicació de sw.js (l'avís de "versió nova" de l'app no en depèn)
-const VERSION = 'nurvkor-v12';
+const VERSION = 'nurvkor-v13';
 const CORE = ['./', './index.html'];   // imprescindibles per obrir sense connexió
 const EXTRA = ['./manifest.webmanifest', './icon-192.png', './icon-512.png', './favicon-32.png', './favicon-64.png', './icon-maskable-512.png', './icon-monochrome-512.png', './apple-touch-icon.png'];
 // Icones i fotos dels jugadors: es desen per poder obrir l'app sense connexió. Si en falta algun fitxer, no passa res (no trenca la instal·lació).
-const PHOTOS = ['silueta', 'adam-el-bassiri', 'aleix-estanyol', 'arnau-lalmolda', 'derek-buro', 'enrique-lobato', 'gerard-santalices', 'hugo-mila', 'jan-planas', 'mario-chamorro', 'marti-ortega', 'oriol-domenech', 'xavi-moya', 'xavi-roca'].map(n => './jugadors/' + n + '.webp?v=1');
+const PHOTOS = ['silueta', 'adam-el-bassiri', 'aleix-estanyol', 'arnau-lalmolda', 'derek-buro', 'enrique-lobato', 'gerard-santalices', 'hugo-mila', 'jan-planas', 'mario-chamorro', 'marti-ortega', 'oriol-domenech', 'xavi-moya', 'xavi-roca', 'ton-alboquers', 'inaki-urbizu', 'jordi-rios'].map(n => './jugadors/' + n + '.webp?v=1');
 const CDN_HOSTS = ['cdn.tailwindcss.com', 'cdn.jsdelivr.net', 'unpkg.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 
 self.addEventListener('install', e => {
