@@ -692,6 +692,9 @@
         .cg-day { --ac: transparent; position: relative; min-height: 5.6rem; border-radius: .85rem; padding: .45rem .55rem .5rem; display: flex; flex-direction: column; gap: .22rem; overflow: hidden;
             background: rgba(255,255,255,.022); box-shadow: inset 0 0 0 1px rgba(255,255,255,.045); transition: background .15s, box-shadow .15s, transform .15s; }
         .cg-day.off { background: transparent; box-shadow: none; }
+        [data-iso].dnd-src { opacity: .4; }
+        [data-iso].dnd-over { outline: 2px dashed #10b981; outline-offset: -2px; }
+        [data-iso][draggable="true"] { cursor: grab; }
         .cg-day.wk:not(.has) { background: rgba(255,255,255,.012); }
         .cg-day.has { background: color-mix(in srgb, var(--ac) 8%, rgba(255,255,255,.025)); box-shadow: inset 3px 0 0 var(--ac), inset 0 0 0 1px color-mix(in srgb, var(--ac) 22%, transparent); }
         .cg-day.today { box-shadow: inset 0 0 0 1.5px #10b981, 0 0 0 3px rgba(16,185,129,.12); }
@@ -2626,6 +2629,8 @@
                             </div>
                             <button onclick="openNarrationImportAndPaste()" class="coach-only shrink-0 inline-flex items-center gap-1.5 px-3 py-2.5 bg-slate-800 hover:bg-slate-700 text-emerald-400 text-xs font-bold rounded-xl transition-all"><i data-lucide="mic" class="w-3.5 h-3.5"></i><span>Des de Claude</span></button>
                             <button onclick="toggleDayEdit()" id="day-edit-btn" class="coach-only shrink-0 inline-flex items-center gap-1.5 px-3 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold rounded-xl transition-all"><i data-lucide="pencil" class="w-3.5 h-3.5"></i><span id="day-edit-label">Edita</span></button>
+                            <span class="relative coach-only shrink-0"><button onclick="openMoveSession()" id="day-move-btn" class="hidden inline-flex items-center gap-1.5 px-3 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold rounded-xl transition-all" title="Mou la sessió a un altre dia"><i data-lucide="calendar-range" class="w-3.5 h-3.5"></i><span>Mou</span></button><input type="date" id="move-date-input" onchange="moveSessionFromPicker(this.value)" tabindex="-1" aria-hidden="true" style="position:absolute;left:0;bottom:0;width:1px;height:1px;opacity:0;pointer-events:none"></span>
+                            <button onclick="deleteDaySessionFromDetail()" id="day-del-btn" class="coach-only hidden shrink-0 inline-flex items-center gap-1.5 px-3 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-rose-400 text-xs font-bold rounded-xl transition-all" title="Elimina la sessió d'aquest dia"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i><span>Elimina</span></button>
                         </div>
                     </div>
 
@@ -6028,7 +6033,7 @@
         if (full.volum > 0) bits.push(full.volum + ' min');
         if (full.intensitat > 0) bits.push('intensitat ' + full.intensitat.toFixed(1) + '/10');
         document.getElementById('ph-ns-tag').textContent = isMatch(next.esdeveniment) ? 'Proper partit' : 'Propera sessió';
-        document.getElementById('ph-ns-title').textContent = next.esdeveniment || 'Sessió';
+        document.getElementById('ph-ns-title').textContent = next.esdeveniment ? sessTitle(next) : 'Sessió';
         document.getElementById('ph-ns-sub').textContent = bits.join(' · ').replace(/^./, c => c.toUpperCase());
         box.classList.remove('hidden');
     }
@@ -6051,7 +6056,7 @@
         }
         heading.innerText = upcoming ? 'Propera sessió' : 'Última sessió planificada';
         tag.innerText = isMatch(s.esdeveniment) ? 'Partit' : 'Entrenament';
-        document.getElementById('next-session-title').innerText = s.esdeveniment;
+        document.getElementById('next-session-title').innerText = sessTitle(s);
         document.getElementById('next-session-date').innerText = s.date
             ? `${s.date.toLocaleDateString('ca-ES', { weekday: 'long', day: 'numeric', month: 'long' })}${s.microcicle ? ' · ' + s.microcicle : ''}`
             : (s.microcicle || '—');
@@ -6081,6 +6086,41 @@
     function isRestSession(s) {
         return norm(((s && s.esdeveniment) || '').split('|')[0]).trim().startsWith('descans');
     }
+
+    /* ===== Numeració automàtica de sessions =====
+       S1…Sn = entrenaments i P1…Pn = partits, per ordre cronològic de TOTA la temporada.
+       Es calcula sempre al moment (no es desa al títol): afegir, eliminar o moure una sessió
+       renumera la resta. DESCANS i STAGE no porten número. */
+    const isStageSession = s => /^stage\b/.test(norm(((s && s.esdeveniment) || '').split('|')[0]));
+    function sessionKind(s) {
+        if (!s) return '';
+        if (isRestSession(s)) return 'rest';
+        if (isMatch(s.esdeveniment)) return 'match';
+        if (isStageSession(s)) return 'stage';
+        return 'train';
+    }
+    function sessionSeq() {
+        const list = (state.sessions || []).map((s, i) => ({ s, i, k: String((s && s.iso) || (s && s.date ? iso(s.date) : '') || '') })).filter(x => x.k);
+        list.sort((a, b) => a.k < b.k ? -1 : a.k > b.k ? 1 : a.i - b.i);
+        const map = new Map(); let nt = 0, nm = 0;
+        list.forEach(({ s }) => {
+            const k = sessionKind(s);
+            if (k === 'train') map.set(s, 'S' + (++nt));
+            else if (k === 'match') map.set(s, 'P' + (++nm));
+        });
+        return map;
+    }
+    const sessTag = s => (s && sessionSeq().get(s)) || '';
+    // Nom sense el «S45 |» (els Excels antics el portaven escrit dins del títol) ni el «Partit |».
+    function sessBare(s) {
+        const t = String((s && s.esdeveniment) || '').trim();
+        const k = sessionKind(s);
+        if (k === 'train') return t.replace(/^S\s*\d+\s*[|:·.\-–—]?\s*/i, '').trim() || 'Entrenament';
+        if (k === 'match') return t.replace(/^partit\s*[|—–-]\s*/i, '').trim() || t || 'Partit';
+        return t || '(sense nom)';
+    }
+    function sessTitle(s) { const g = sessTag(s), b = sessBare(s); return g ? g + ' · ' + b : b; }
+
     function sessionLoad(s) {
         if (isRestSession(s)) return 0;
         const ex = sessionExerciseLoad(s);
@@ -6325,7 +6365,7 @@
         chartSessions = new Chart(document.getElementById('sessionLoadChart'), {
             type: 'bar',
             data: {
-                labels: withLoad.map(s => s.esdeveniment.split('|')[0].trim() || iso(s.date)),
+                labels: withLoad.map(s => sessTag(s) || s.esdeveniment.split('|')[0].trim() || iso(s.date)),
                 datasets: [
                     { label: 'Càrrega (UC)', data: withLoad.map(s => sessionLoad(s)), backgroundColor: chartAreaGradient(sessCtx, '#10b981', 0.65), borderRadius: 6, yAxisID: 'y' },
                     { label: 'Intensitat (RPE)', data: withLoad.map(s => s.intensitat), type: 'line', borderColor: '#38bdf8', backgroundColor: chartAreaGradient(sessCtx, '#38bdf8', 0.3), fill: true, borderWidth: 2, pointBackgroundColor: '#38bdf8', yAxisID: 'y1', tension: 0.25 }
@@ -6334,7 +6374,7 @@
             options: {
                 responsive: true, maintainAspectRatio: false,
                 layout: { padding: { top: 12 } },
-                plugins: { legend: { display: false }, tooltip: { callbacks: { title: items => withLoad[items[0].dataIndex].esdeveniment } } },
+                plugins: { legend: { display: false }, tooltip: { callbacks: { title: items => sessTitle(withLoad[items[0].dataIndex]) } } },
                 scales: {
                     y: { position: 'left', beginAtZero: true, grid: { color: 'rgba(58,58,58,0.15)' }, ticks: { display: false } },
                     y1: { position: 'right', grid: { display: false }, ticks: { display: false }, min: 0, max: 10 },
@@ -6345,7 +6385,7 @@
 
         requestAnimationFrame(() => {
             axisWeekly = renderFixedYAxis(chartMain, 'weeklyLoadAxis', axisWeekly, labels, 0);
-            axisSessions = renderFixedYAxis(chartSessions, 'sessionLoadAxis', axisSessions, withLoad.map(s => s.esdeveniment.split('|')[0].trim() || iso(s.date)), 60);
+            axisSessions = renderFixedYAxis(chartSessions, 'sessionLoadAxis', axisSessions, withLoad.map(s => sessTag(s) || s.esdeveniment.split('|')[0].trim() || iso(s.date)), 60);
         });
     }
 
@@ -6425,7 +6465,7 @@
                 return da - db;
             });
             // Filtre de cerca: si hi ha consulta, només mostra microcicles amb coincidències.
-            const matches = q ? sessions.filter(s => norm(`${s.microcicle} ${s.esdeveniment} ${s.contingut}`).includes(q)) : sessions;
+            const matches = q ? sessions.filter(s => norm(`${s.microcicle} ${sessTag(s)} ${s.esdeveniment} ${s.contingut}`).includes(q)) : sessions;
             if (q && !matches.length) return '';
             // Si hi ha cerca activa, força el desplegament.
             const open = q ? true : !!expandedMicros[mc];
@@ -6436,13 +6476,14 @@
                 <div class="bg-slate-950/50 border border-slate-800/60 rounded-lg p-3">
                     <div class="flex items-start justify-between gap-2 mb-1.5">
                         <div class="min-w-0">
-                            <p class="text-sm font-bold text-white break-words">${esc(s.esdeveniment || '(sense nom)')}</p>
+                            <p class="text-sm font-bold text-white break-words">${esc(sessTitle(s))}</p>
                             <p class="text-[11px] text-slate-400 mt-0.5">${s.date ? s.date.toLocaleDateString('ca-ES', { weekday: 'short', day: 'numeric', month: 'short' }) : 'Sense data'}</p>
                         </div>
                         <div class="flex gap-1.5 shrink-0">
                             <span class="text-[10px] font-bold text-slate-300 bg-slate-800/80 rounded px-1.5 py-0.5" title="Volum">${s.volum != null ? Math.round(s.volum) : '—'}′</span>
                             <span class="text-[10px] font-bold text-amber-400 bg-amber-500/10 rounded px-1.5 py-0.5" title="Intensitat">I ${s.intensitat ?? '—'}</span>
                             <span class="text-[10px] font-extrabold text-emerald-400 bg-emerald-500/10 rounded px-1.5 py-0.5" title="Unitats de càrrega (suma dels exercicis del dia)">${Math.round(sessionLoad(s))} UC</span>
+                            ${(s.iso && appRole !== 'player') ? `<button type="button" onclick="deleteSessionAt(${jsArg(s.iso)}, { reopen: false })" title="Elimina la sessió" aria-label="Elimina la sessió" class="w-6 h-6 rounded hover:bg-slate-800 text-slate-500 hover:text-rose-400 inline-flex items-center justify-center"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>` : ''}
                         </div>
                     </div>
                     ${s.contingut ? `<p class="text-[11px] text-slate-400 leading-relaxed">${esc(s.contingut)}</p>` : ''}
@@ -12475,7 +12516,7 @@
                     : `<span class="inline-flex items-center justify-center min-w-[2rem] h-7 px-2 rounded-md text-[11px] font-bold bg-slate-800 text-slate-500">&ndash;</span>`;
                 return `<div class="flex items-center justify-between gap-3 bg-slate-950/50 border border-slate-800/60 rounded-lg px-3 py-2">
                     <div class="min-w-0">
-                        <p class="text-xs font-semibold text-slate-200 truncate">${esc(s.esdeveniment.split('|')[0].trim()) || 'Sessió'}</p>
+                        <p class="text-xs font-semibold text-slate-200 truncate">${esc(sessTag(s) ? sessTitle(s) : s.esdeveniment.split('|')[0].trim()) || 'Sessió'}</p>
                         <p class="text-[10px] text-slate-500">${s.date ? s.date.toLocaleDateString('ca-ES', { weekday: 'short', day: '2-digit', month: '2-digit' }) : ''}</p>
                     </div>
                     <span title="${lbl}" class="shrink-0">${badge}</span>
@@ -12663,16 +12704,31 @@
     // El microcicle 1 comença el dilluns de la setmana que conté l'1 de
     // setembre de la temporada en curs — així el mateix dia sempre cau
     // al mateix número, es faci quan es faci el càlcul.
+    function microOrdinalLabel(n) { return (n === 1 ? '1r' : n === 2 ? '2n' : n === 3 ? '3r' : n === 4 ? '4t' : n + 'è') + ' Microcicle'; }
     function microcicleLabelForDate(d) {
+        // 1) L'etiqueta real de la setmana al calendari (la mateixa que l'Excel: «17è Microcicle»).
+        const fromCal = weekMicroFor(iso(d));
+        if (fromCal) return fromCal;
+        // 2) Sense etiqueta: comptem setmanes a partir de la sessió amb microcicle més propera, amb el seu mateix format.
+        const mondayOf = x => { const m = new Date(x); m.setHours(0, 0, 0, 0); m.setDate(m.getDate() - ((m.getDay() + 6) % 7)); return m; };
+        const target = mondayOf(d);
+        let best = null;
+        (state.sessions || []).forEach(s => {
+            if (!s.date || !/\d/.test(String(s.microcicle || ''))) return;
+            const diff = Math.abs(mondayOf(s.date) - target);
+            if (!best || diff < best.diff) best = { s, diff };
+        });
+        if (best) {
+            const weeks = Math.round((target - mondayOf(best.s.date)) / (7 * 24 * 3600 * 1000));
+            const n = Math.max(1, microNum(best.s.microcicle) + weeks);
+            return /microcicle/i.test(best.s.microcicle) ? microOrdinalLabel(n) : 'MC' + n;
+        }
+        // 3) Temporada buida: la setmana de l'1 de setembre és el microcicle 1.
         const today = new Date();
         const seasonStartYear = today.getMonth() >= 7 ? today.getFullYear() : today.getFullYear() - 1;
         const sept1 = new Date(seasonStartYear, 8, 1);
-        const refMonday = new Date(sept1);
-        refMonday.setDate(refMonday.getDate() - ((sept1.getDay() + 6) % 7));
-        const monday = new Date(d);
-        monday.setDate(monday.getDate() - ((d.getDay() + 6) % 7));
-        const setmanes = Math.round((monday - refMonday) / (7 * 24 * 3600 * 1000));
-        return 'MC' + (setmanes + 1);
+        const setmanes = Math.round((target - mondayOf(sept1)) / (7 * 24 * 3600 * 1000));
+        return microOrdinalLabel(Math.max(1, setmanes + 1));
     }
 
     function generateWeeklySessions() {
@@ -12773,6 +12829,7 @@
             wrap.innerHTML = fallbackCalendarHTML();
         }
         wrap.querySelectorAll('[data-iso]').forEach(el => el.onclick = () => openSessionDetails(el.dataset.iso, { fromCalendar: true }));
+        setupSessionDrag(wrap);
         lucide.createIcons();
     }
 
@@ -12856,7 +12913,7 @@
         let ac = '', kind = '';
         if (session) { ac = match ? '#6366f1' : (low ? '#06b6d4' : '#10b981'); kind = match ? 'Partit' : (low ? 'Càrrega baixa' : 'Entrenament'); if (session.focus === 'ofensiu') kind += ' · Ofensiu'; else if (session.focus === 'defensiu') kind += ' · Defensiu'; }
         else if (hasContent) ac = '#6b7280';
-        const name = session ? session.esdeveniment : (hasContent ? lines[0] : '');
+        const name = session ? sessTitle(session) : (hasContent ? lines[0] : '');
         const uc = session ? Math.round(sessionLoad(session)) : 0;
         const canAdd = appRole !== 'player';
         const openable = hasDetail || canAdd;
@@ -12925,7 +12982,7 @@
 
         const body = (lines && lines.length)
             ? `<div class="mt-2 space-y-0.5">${lines.slice(0, 6).map((l, i) => `<p class="text-[10px] sm:text-[9px] leading-tight ${i === 0 ? 'font-bold text-slate-100' : 'text-slate-400'} truncate" title="${esc(l)}">${i === 0 ? dot : ''}${esc(l)}</p>`).join('')}</div>`
-            : (session ? `<div class="mt-2"><p class="text-[10px] sm:text-[9px] font-bold text-slate-100 truncate" title="${esc(session.esdeveniment)}">${dot}${esc(session.esdeveniment)}</p></div>` : '');
+            : (session ? `<div class="mt-2"><p class="text-[10px] sm:text-[9px] font-bold text-slate-100 truncate" title="${esc(sessTitle(session))}">${dot}${esc(sessTitle(session))}</p></div>` : '');
 
         const hasDetail = !!session || !!(lines && lines.length);
         // Entrenador: qualsevol dia amb data és clicable (per afegir-hi sessió/partit).
@@ -12945,6 +13002,7 @@
                 <div class="flex items-baseline gap-2 min-w-0">
                     ${dayLabelMobile}
                     <span class="text-xs font-extrabold ${isToday ? 'text-emerald-400' : 'text-slate-500'}">${date.getDate()}</span>
+                    ${(session && sessTag(session)) ? `<span class="text-[9px] font-bold ${sessionKind(session) === 'match' ? 'text-indigo-300' : 'text-emerald-400/80'}">${sessTag(session)}</span>` : ''}
                 </div>
                 ${(session && Math.round(sessionLoad(session))) ? `<span class="text-[8px] font-bold text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded shrink-0">${Math.round(sessionLoad(session))} UC</span>` : ''}
             </div>
@@ -12991,7 +13049,7 @@
         const micro = (s && s.microcicle) || weekMicroFor(isoDate) || '—';
 
         document.getElementById('detail-micro').innerText = micro;
-        document.getElementById('detail-title').innerText = (s && s.esdeveniment) || lines[0] || (micro !== '—' ? micro : 'Sessió');
+        document.getElementById('detail-title').innerText = (s && s.esdeveniment && sessTitle(s)) || lines[0] || (micro !== '—' ? micro : 'Sessió');
         document.getElementById('detail-date').innerText = date ? date.toLocaleDateString('ca-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : '';
         const detLoad = sessionLoadFull(s || { microcicle: (micro && micro !== '—') ? micro : '', date, iso: isoDate });
         document.getElementById('detail-volume').innerText = detLoad.volum > 0 ? `${detLoad.volum} min` : '—';
@@ -13041,6 +13099,10 @@
                 ? `<span class="inline-block text-[10px] font-bold uppercase tracking-wider text-amber-300 bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 rounded">Sessió defensiva</span>`
                 : '';
         }
+
+        // Mou / Elimina: només si el dia té sessió pròpia
+        const hasOwn = !!state.sessions.find(x => x.iso === isoDate);
+        ['day-move-btn', 'day-del-btn'].forEach(id => { const b = document.getElementById(id); if (b) b.classList.toggle('hidden', !hasOwn); });
 
         // Sempre s'obre en mode lectura
         dayEditMode = false;
@@ -13100,7 +13162,7 @@
 
         dayDraft = {
             iso: iso0, micro,
-            event: (s && s.esdeveniment && s.esdeveniment !== '(sense nom)') ? s.esdeveniment : '',
+            event: (s && s.esdeveniment && s.esdeveniment !== '(sense nom)') ? sessBare(s) : '',
             volum: s && s.volum != null ? s.volum : '',
             inten: s && s.intensitat != null ? s.intensitat : '',
             content: (s && s.contingut) || '',
@@ -13188,20 +13250,139 @@
             b.className = `flex-1 py-2 text-[11px] font-bold transition-all ${f === k ? on[k] : 'bg-slate-950 text-slate-400 hover:bg-slate-800'}`;
         });
     }
-    function deleteDaySession() {
-        if (!dayDraft) return;
-        const iso0 = dayDraft.iso;
+
+    /* ===== Moure / intercanviar sessions entre dies ===== */
+    function mcKeyOf(micro) { const m = String(micro || '').match(/(\d+)/); return m ? 'MC' + m[1] : ''; }
+    // Tot el que "viu" en un dia: sessió, continguts de la Periodització, exercicis del microcicle i assistència.
+    function packDay(isoD) {
+        const session = state.sessions.find(x => x.iso === isoD) || null;
+        const loc = dayLocation(isoD);
+        const micro = (session && session.microcicle) || weekMicroFor(isoD) || '';
+        const key = mcKeyOf(micro), dn = DAY_NAMES[(toDate(isoD).getDay() + 6) % 7];
+        const ex = (key && state.micros && state.micros[key] && state.micros[key][dn]) || null;
+        const att = {};
+        (state.players || []).forEach(p => { if (p.attendance && p.attendance[isoD]) att[p.id] = p.attendance[isoD]; });
+        return { session, lines: loc ? (loc.week.content[loc.ci] || []).slice() : null, ex, key, dn, att };
+    }
+    function clearDay(isoD, pk) {
+        const i = state.sessions.findIndex(x => x.iso === isoD); if (i >= 0) state.sessions.splice(i, 1);
+        const loc = dayLocation(isoD); if (loc) loc.week.content[loc.ci] = [];
+        if (pk.ex && pk.key && state.micros[pk.key]) delete state.micros[pk.key][pk.dn];
+        (state.players || []).forEach(p => { if (p.attendance) delete p.attendance[isoD]; });
+    }
+    function unpackDay(isoD, pk) {
+        const date = toDate(isoD);
+        const newMicro = weekMicroFor(isoD);
+        if (pk.session) {
+            pk.session.iso = isoD; pk.session.date = date;
+            if (newMicro) pk.session.microcicle = newMicro;
+            state.sessions.push(pk.session);
+        }
+        const loc = dayLocation(isoD);
+        if (loc && pk.lines) loc.week.content[loc.ci] = pk.lines;
+        if (pk.ex) {
+            const key = mcKeyOf((pk.session && pk.session.microcicle) || newMicro || pk.key);
+            if (key) {
+                if (!state.micros) state.micros = {};
+                if (!state.micros[key]) state.micros[key] = {};
+                const dn = DAY_NAMES[(date.getDay() + 6) % 7];
+                state.micros[key][dn] = Object.assign({}, pk.ex, { name: dn });
+            }
+        }
+        (state.players || []).forEach(p => { if (pk.att[p.id]) { if (!p.attendance) p.attendance = {}; p.attendance[isoD] = pk.att[p.id]; } });
+    }
+    function fmtDayCa(isoD) { return toDate(isoD).toLocaleDateString('ca-ES', { weekday: 'long', day: 'numeric', month: 'long' }); }
+    // Mou la sessió de fromIso a toIso; si el destí ja en té una, les intercanvia.
+    function moveSessionDay(fromIso, toIso) {
+        if (appRole === 'player' || !fromIso || !toIso || fromIso === toIso) return false;
+        const a = state.sessions.find(x => x.iso === fromIso);
+        if (!a) { toast('Aquest dia no té cap sessió per moure.'); return false; }
+        const b = state.sessions.find(x => x.iso === toIso);
+        if (!dayLocation(toIso)) { toast('Aquest dia no és dins cap setmana del calendari.'); return false; }
+        const msg = b
+            ? `Intercanviar «${sessTitle(a)}» (${fmtDayCa(fromIso)}) amb «${sessTitle(b)}» (${fmtDayCa(toIso)})?\n\nTambé canvien de dia els continguts, els exercicis i l'assistència.`
+            : `Moure «${sessTitle(a)}» del ${fmtDayCa(fromIso)} al ${fmtDayCa(toIso)}?\n\nEs mouen amb ella els continguts, els exercicis i l'assistència. Els números es recalculen sols.`;
+        if (!confirm(msg)) return false;
+        const pa = packDay(fromIso), pb = packDay(toIso);
+        clearDay(fromIso, pa); clearDay(toIso, pb);
+        unpackDay(toIso, pa);
+        if (b) unpackDay(fromIso, pb);
+        const mA = pa.session && pa.session.microcicle;
+        saveSoon();
+        renderAll();
+        if (currentDayIso) openSessionDetails(toIso);
+        toast(b ? 'Sessions intercanviades.' : 'Sessió moguda' + (mA ? ' (' + mA + ').' : '.'));
+        return true;
+    }
+    function openMoveSession() {
+        const el = document.getElementById('move-date-input');
+        if (!el || !currentDayIso) return;
+        el.value = currentDayIso;
+        try { el.showPicker(); } catch (e) { try { el.focus(); el.click(); } catch (e2) {} }
+    }
+    function moveSessionFromPicker(v) { if (v && currentDayIso) moveSessionDay(currentDayIso, v); }
+    // Arrossegar al calendari (ratolí): la sessió d'un dia es deixa sobre un altre dia.
+    function setupSessionDrag(wrap) {
+        if (!wrap) return;
+        const can = appRole !== 'player';
+        wrap.querySelectorAll('[data-iso]').forEach(el => {
+            const has = can && state.sessions.some(x => x.iso === el.dataset.iso);
+            if (has) el.setAttribute('draggable', 'true'); else el.removeAttribute('draggable');
+        });
+        if (wrap._dnd) return;
+        wrap._dnd = true;
+        let src = null;
+        const cell = e => (e.target && e.target.closest) ? e.target.closest('[data-iso]') : null;
+        wrap.addEventListener('dragstart', e => {
+            const c = cell(e); if (!c || c.getAttribute('draggable') !== 'true') return;
+            src = c.dataset.iso;
+            try { e.dataTransfer.setData('text/plain', src); e.dataTransfer.effectAllowed = 'move'; } catch (er) {}
+            c.classList.add('dnd-src');
+        });
+        wrap.addEventListener('dragend', () => { src = null; wrap.querySelectorAll('.dnd-src,.dnd-over').forEach(x => x.classList.remove('dnd-src', 'dnd-over')); });
+        wrap.addEventListener('dragover', e => {
+            if (!src) return;
+            const c = cell(e); if (!c) return;
+            e.preventDefault(); try { e.dataTransfer.dropEffect = 'move'; } catch (er) {}
+            wrap.querySelectorAll('.dnd-over').forEach(x => { if (x !== c) x.classList.remove('dnd-over'); });
+            c.classList.add('dnd-over');
+        });
+        wrap.addEventListener('dragleave', e => { const c = cell(e); if (c && !c.contains(e.relatedTarget)) c.classList.remove('dnd-over'); });
+        wrap.addEventListener('drop', e => {
+            const c = cell(e); if (!c || !src) return;
+            e.preventDefault();
+            const from = src, to = c.dataset.iso; src = null;
+            wrap.querySelectorAll('.dnd-src,.dnd-over').forEach(x => x.classList.remove('dnd-src', 'dnd-over'));
+            moveSessionDay(from, to);
+        });
+    }
+
+    // Elimina la sessió d'un dia (des del detall, la llista o l'edició). Confirma què passarà i retorna true si s'ha eliminat.
+    function deleteSessionAt(iso0, opts) {
+        opts = opts || {};
+        if (appRole === 'player') return false;
         const idx = state.sessions.findIndex(x => x.iso === iso0);
-        if (idx < 0) { toast('Aquest dia no té cap sessió pròpia per eliminar.'); return; }
+        if (idx < 0) { toast('Aquest dia no té cap sessió pròpia per eliminar.'); return false; }
         const s = state.sessions[idx];
-        if (!confirm(`Eliminar «${s.esdeveniment || 'sessió'}» d'aquest dia? (els continguts de la Periodització es mantenen)`)) return;
+        const d = s.date ? s.date.toLocaleDateString('ca-ES', { weekday: 'long', day: 'numeric', month: 'long' }) : iso0;
+        const marks = (state.players || []).filter(p => p.attendance && p.attendance[iso0]).length;
+        const msg = `Eliminar «${sessTitle(s)}» (${d})?\n\n` +
+            `• Els números de la resta de sessions es recalcularan.\n` +
+            (marks ? `• S'esborrarà l'assistència marcada aquell dia (${marks} jugador${marks === 1 ? '' : 's'}).\n` : '') +
+            `• Els continguts de la Periodització i els exercicis del microcicle es mantenen.\n\n` +
+            `Pots recuperar-la amb «Desfés».`;
+        if (!confirm(msg)) return false;
         state.sessions.splice(idx, 1);
+        (state.players || []).forEach(p => { if (p.attendance) delete p.attendance[iso0]; });
         dayEditMode = false;
         saveSoon();
-        renderCalendar();
-        openSessionDetails(iso0);
-        toast('Sessió eliminada.');
+        renderAll();
+        if (opts.reopen !== false && currentDayIso === iso0) openSessionDetails(iso0);
+        toast('Sessió eliminada. Pots recuperar-la amb «Desfés».');
+        return true;
     }
+    function deleteDaySession() { if (dayDraft) deleteSessionAt(dayDraft.iso); }
+    function deleteDaySessionFromDetail() { if (currentDayIso) deleteSessionAt(currentDayIso); }
 
     function saveDayEdit() {
         if (!dayDraft) return;
@@ -13230,6 +13411,7 @@
         // 1) Sessió de càrregues: crea o actualitza (o elimina si tot buit).
         const hasSession = event || content || focus || cleanEx.length;
         const idx = state.sessions.findIndex(x => x.iso === iso0);
+        if (!hasSession && idx >= 0 && !confirm('Has deixat el dia buit: sense nom, contingut ni exercicis.\n\nSi continues, s\'eliminarà la sessió d\'aquest dia (i es renumeraran les altres). Vols eliminar-la?')) return;
         if (hasSession) {
             const sObj = {
                 microcicle: micro, date, iso: iso0,
@@ -13239,7 +13421,8 @@
             if (idx >= 0) state.sessions[idx] = { ...state.sessions[idx], ...sObj };
             else state.sessions.push(sObj);
         } else if (idx >= 0) {
-            state.sessions.splice(idx, 1); // s'ha buidat: treu la sessió
+            state.sessions.splice(idx, 1); // s'ha buidat i s'ha confirmat: treu la sessió
+            (state.players || []).forEach(p => { if (p.attendance) delete p.attendance[iso0]; });
         }
 
         // 2) Continguts del dia (Periodització): desa a la setmana contenidora.
@@ -15261,7 +15444,7 @@
         const fut = state.sessions.filter(s => s.date && s.date >= today).sort((a, b) => a.date - b.date);
         if (!fut.length) return "No hi ha sessions futures programades.";
         const s = fut[0];
-        return `La propera sessió és ${s.esdeveniment || 'sessió'} el ${s.date.toLocaleDateString('ca-ES', { weekday: 'long', day: 'numeric', month: 'long' })}${s.microcicle ? ` (microcicle ${s.microcicle})` : ''}.`;
+        return `La propera sessió és ${s.esdeveniment ? sessTitle(s) : 'sessió'} el ${s.date.toLocaleDateString('ca-ES', { weekday: 'long', day: 'numeric', month: 'long' })}${s.microcicle ? ` (microcicle ${s.microcicle})` : ''}.`;
     }
     function attendanceAnswer(p) {
         const a = seasonAttendance(p);
@@ -15499,7 +15682,7 @@
             const ss = state.sessions.filter(s => s.date && new Date(s.date).setHours(0, 0, 0, 0) === +d);
             const lbl = day ? 'demà' : 'avui';
             if (!ss.length) return { text: `No hi ha cap sessió programada ${lbl}.` };
-            return { text: aBold(`Sessions ${lbl}`) + '\n' + ss.map(s => `• ${s.esdeveniment || 'Sessió'}${s.microcicle ? ' · ' + s.microcicle : ''}${s.hora ? ' · ' + s.hora : ''}`).join('\n') };
+            return { text: aBold(`Sessions ${lbl}`) + '\n' + ss.map(s => `• ${s.esdeveniment ? sessTitle(s) : 'Sessió'}${s.microcicle ? ' · ' + s.microcicle : ''}${s.hora ? ' · ' + s.hora : ''}`).join('\n') };
         }
         return null;
     }
@@ -15833,7 +16016,7 @@ ${userText}`;
         L.push(`Equip: ${window.CFSE_CLUB_EQUIP_LABEL || "aquest equip"}. Jugadors: ${state.players.length}. Sessions: ${state.sessions.length}.`);
         const today = new Date(); today.setHours(0, 0, 0, 0);
         const fut = state.sessions.filter(s => s.date && s.date >= today).sort((a, b) => a.date - b.date)[0];
-        if (fut) L.push(`Propera sessió: ${fut.esdeveniment || 'sessió'} (${fut.date.toLocaleDateString('ca-ES')}), microcicle ${fut.microcicle || '—'}.`);
+        if (fut) L.push(`Propera sessió: ${fut.esdeveniment ? sessTitle(fut) : 'sessió'} (${fut.date.toLocaleDateString('ca-ES')}), microcicle ${fut.microcicle || '—'}.`);
         L.push('JUGADORS (dorsal · nom · posició · assistència% · gols · assist · minuts · partits):');
         state.players.forEach(p => {
             const row = statsRowForPlayer(p), at = seasonAttendance(p);
@@ -16892,7 +17075,7 @@ ${userText}`;
     }
     function sessionLabel(s) {
         const d = s && s.date ? s.date.toLocaleDateString('ca-ES', { day: '2-digit', month: '2-digit' }) : '';
-        const ev = s && s.esdeveniment ? s.esdeveniment.split('|')[0].trim() : 'Sessió';
+        const ev = s && s.esdeveniment ? sessTitle(s) : 'Sessió';
         return (d ? d + ' · ' : '') + (ev || 'Sessió');
     }
     function trainingSessions() { return state.sessions.filter(s => !isMatch(s.esdeveniment)); }
@@ -22587,7 +22770,7 @@ ${userText}`;
 <script id="player-photos" type="application/json">{"xavi roca": "jugadors/xavi-roca.webp?v=1", "xavi moya": "jugadors/xavi-moya.webp?v=1", "marti ortega": "jugadors/marti-ortega.webp?v=1", "jan planas": "jugadors/jan-planas.webp?v=1", "oriol domenech": "jugadors/oriol-domenech.webp?v=1", "hugo mila": "jugadors/hugo-mila.webp?v=1", "enrique lobato": "jugadors/enrique-lobato.webp?v=1", "derek buro": "jugadors/derek-buro.webp?v=1", "arnau lalmolda": "jugadors/arnau-lalmolda.webp?v=1", "aleix estanyol": "jugadors/aleix-estanyol.webp?v=1", "gerard santalices": "jugadors/gerard-santalices.webp?v=1", "adam el bassiri": "jugadors/adam-el-bassiri.webp?v=1", "mario chamorro": "jugadors/mario-chamorro.webp?v=1", "ton alboquers": "jugadors/ton-alboquers.webp?v=1", "inaki urbizu": "jugadors/inaki-urbizu.webp?v=1", "jordi rios": "jugadors/jordi-rios.webp?v=1", "__silhouette": "jugadors/silueta.webp?v=1"}</script>
 <script>
 /* ===== PWA: service worker, versió i avís d'actualització ===== */
-const APP_VERSION = '2026.12.24-a';
+const APP_VERSION = '2026.12.24-b';
 (function () {
     const lab = document.getElementById('app-version'); if (lab) lab.textContent = 'NurvKor · v' + APP_VERSION;
     if (!('serviceWorker' in navigator) || !/^https?:$/.test(location.protocol)) return;
