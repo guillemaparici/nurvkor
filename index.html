@@ -5264,8 +5264,30 @@
         }
         const payload = currentPayload();
         const plain = JSON.parse(JSON.stringify(payload, dateReplacer)); // dates -> {__d:...} per al transport
-        const resp = await syncFetch('POST', plain);
-        if (resp && resp.error) throw new Error(resp.error);
+        // Escriptura ATÒMICA: el servidor comprova la versió i escriu en una sola operació (bloquejant la fila).
+        // Si algú altre ha pujat entremig, NO escriu i retorna conflicte (abans es podia trepitjar sense avís).
+        // Si la funció encara no existeix al servidor, es manté el camí antic.
+        let atomic = false;
+        if (window.__TL_ESCRIURE_ATOMIC !== 'missing') {
+            const ra = await sb.rpc('tauler_escriure', { p_equip_id: window.CFSE_EQUIP_ID, p_payload: plain, p_base: getSyncedAt() || null, p_force: !!opts.force });
+            if (ra.error) {
+                if (isMissingRpc(ra)) window.__TL_ESCRIURE_ATOMIC = 'missing';
+                else throw new Error(ra.error.message || 'error d\'escriptura');
+            } else {
+                window.__TL_ESCRIURE_ATOMIC = 'ok';
+                if (ra.data && ra.data.conflict) {
+                    syncConflict = true;
+                    syncStatus('Conflicte: el núvol ha canviat. Prem la fletxa per resoldre.', 'warn');
+                    refreshSyncUI(); updateOfflineBanner();
+                    return 'conflict';
+                }
+                atomic = true;
+            }
+        }
+        if (!atomic) {
+            const resp = await syncFetch('POST', plain);
+            if (resp && resp.error) throw new Error(resp.error);
+        }
         setSyncedAt(payload.savedAt);
         // Només ho donem per pujat si no s'ha tornat a editar mentre pujàvem.
         if (getDirtyAt() <= payload.savedAt) setDirtyAt(0);
@@ -5311,7 +5333,7 @@
                     if (!takeSafetySnapshot('El núvol, abans de sobreescriure\'l (' + fmtT(remoteData.savedAt) + ')', JSON.stringify(remoteData, dateReplacer))) {
                         if (!confirm('No s\'ha pogut guardar una còpia del núvol (poc espai al navegador).\n\nSobreescriure el núvol igualment?')) return;
                     }
-                    await pushToRemote({ skipCheck: true });
+                    await pushToRemote({ skipCheck: true, force: true });
                 } else applyRemote(remoteData);
                 return;
             }
@@ -22770,7 +22792,7 @@ ${userText}`;
 <script id="player-photos" type="application/json">{"xavi roca": "jugadors/xavi-roca.webp?v=1", "xavi moya": "jugadors/xavi-moya.webp?v=1", "marti ortega": "jugadors/marti-ortega.webp?v=1", "jan planas": "jugadors/jan-planas.webp?v=1", "oriol domenech": "jugadors/oriol-domenech.webp?v=1", "hugo mila": "jugadors/hugo-mila.webp?v=1", "enrique lobato": "jugadors/enrique-lobato.webp?v=1", "derek buro": "jugadors/derek-buro.webp?v=1", "arnau lalmolda": "jugadors/arnau-lalmolda.webp?v=1", "aleix estanyol": "jugadors/aleix-estanyol.webp?v=1", "gerard santalices": "jugadors/gerard-santalices.webp?v=1", "adam el bassiri": "jugadors/adam-el-bassiri.webp?v=1", "mario chamorro": "jugadors/mario-chamorro.webp?v=1", "ton alboquers": "jugadors/ton-alboquers.webp?v=1", "inaki urbizu": "jugadors/inaki-urbizu.webp?v=1", "jordi rios": "jugadors/jordi-rios.webp?v=1", "__silhouette": "jugadors/silueta.webp?v=1"}</script>
 <script>
 /* ===== PWA: service worker, versió i avís d'actualització ===== */
-const APP_VERSION = '2026.12.24-b';
+const APP_VERSION = '2026.12.28-a';
 (function () {
     const lab = document.getElementById('app-version'); if (lab) lab.textContent = 'NurvKor · v' + APP_VERSION;
     if (!('serviceWorker' in navigator) || !/^https?:$/.test(location.protocol)) return;
