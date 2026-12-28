@@ -21277,6 +21277,8 @@ ${userText}`;
 
             window.CFSE_CLUB_EQUIP_LABEL = [cfgClubCache.nom, ].filter(Boolean).join(' ');
             try { applyTeamCfgToUi(); refreshHeroIdentity(); if (typeof renderFines === 'function') renderFines(); } catch (e) {}
+            // La configuració (fotos antigues, pavelló, competició…) pot arribar després del primer pintat: es torna a pintar tot.
+            try { if (state.loaded) renderAll(); } catch (e) {}
             try { saveLastClub({ nom: cfgClubCache.nom || '', escut: cfgClubCache.escut_url || '', color: cfgClubCache.color_principal || '' }); prepareCrestForPdf(cfgClubCache.escut_url, cfgClubCache.color_principal); } catch (e) {}
             window.CFSE_HORARIS = cfgEquipCache.horaris_entrenament || [];
             window.CFSE_MULTES_DELEGAT_ID = cfgEquipCache.multes_delegat_usuari_id || null;
@@ -21732,7 +21734,7 @@ ${userText}`;
 <script id="player-photos" type="application/json">{"xavi roca": "jugadors/xavi-roca.webp?v=1", "xavi moya": "jugadors/xavi-moya.webp?v=1", "marti ortega": "jugadors/marti-ortega.webp?v=1", "jan planas": "jugadors/jan-planas.webp?v=1", "oriol domenech": "jugadors/oriol-domenech.webp?v=1", "hugo mila": "jugadors/hugo-mila.webp?v=1", "enrique lobato": "jugadors/enrique-lobato.webp?v=1", "derek buro": "jugadors/derek-buro.webp?v=1", "arnau lalmolda": "jugadors/arnau-lalmolda.webp?v=1", "aleix estanyol": "jugadors/aleix-estanyol.webp?v=1", "gerard santalices": "jugadors/gerard-santalices.webp?v=1", "adam el bassiri": "jugadors/adam-el-bassiri.webp?v=1", "mario chamorro": "jugadors/mario-chamorro.webp?v=1", "ton alboquers": "jugadors/ton-alboquers.webp?v=1", "inaki urbizu": "jugadors/inaki-urbizu.webp?v=1", "jordi rios": "jugadors/jordi-rios.webp?v=1", "__silhouette": "jugadors/silueta.webp?v=1"}</script>
 <script>
 /* ===== PWA: service worker, versió i avís d'actualització ===== */
-const APP_VERSION = '2026.12.28-h';
+const APP_VERSION = '2026.12.28-i';
 (function () {
     const lab = document.getElementById('app-version'); if (lab) lab.textContent = 'NurvKor · v' + APP_VERSION;
     if (!('serviceWorker' in navigator) || !/^https?:$/.test(location.protocol)) return;
