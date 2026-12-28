@@ -5208,6 +5208,7 @@
             applyingRemote = false;
         }
         setSyncedAt(remoteData.savedAt || Date.now());
+        saveSyncBase(remoteData);
         setDirtyAt(0);
         syncConflict = false;
         renderAll();
@@ -5241,6 +5242,7 @@
         if (!opts.skipCheck) {
             const remoteAt = await fetchRemoteSavedAt();
             if (remoteAt !== null && remoteAt !== getSyncedAt()) {
+                if (!opts.noMerge && await trySilentMerge()) return;
                 syncConflict = true;
                 syncStatus('Conflicte: el núvol ha canviat. Prem la fletxa per resoldre.', 'warn');
                 return 'conflict';
@@ -5276,6 +5278,7 @@
             } else {
                 window.__TL_ESCRIURE_ATOMIC = 'ok';
                 if (ra.data && ra.data.conflict) {
+                    if (!opts.noMerge && await trySilentMerge()) return;
                     syncConflict = true;
                     syncStatus('Conflicte: el núvol ha canviat. Prem la fletxa per resoldre.', 'warn');
                     refreshSyncUI(); updateOfflineBanner();
@@ -5289,12 +5292,135 @@
             if (resp && resp.error) throw new Error(resp.error);
         }
         setSyncedAt(payload.savedAt);
+        saveSyncBase(plain);
         // Només ho donem per pujat si no s'ha tornat a editar mentre pujàvem.
         if (getDirtyAt() <= payload.savedAt) setDirtyAt(0);
         syncConflict = false;
         syncNetFail = false; resetSyncRetry();
         refreshSyncUI();
         updateOfflineBanner();
+    }
+
+    /* ---------------------------------------------------------------------
+       FUSIÓ DE TRES VIES (base · el meu · el núvol)
+       Quan dues persones editen alhora, ja no es tria "tot el meu" o "tot el seu":
+       es fusionen els canvis que no es toquen i només es pregunta pels ELEMENTS
+       editats als dos costats (una sessió, un jugador, una multa…).
+       "Base" = còpia del que hi havia al núvol l'última vegada que vam estar al dia.
+       --------------------------------------------------------------------- */
+    // Intenta fusionar en silenci (sense preguntar res). Retorna true si ha quedat al dia.
+    async function trySilentMerge() {
+        try {
+            if (appRole !== 'coach' || !loadSyncBase()) return false;
+            const remote = await syncFetch('GET');
+            if (!remote || remote.v !== 1) return false;
+            return (await resolveByMerge(remote, false, 0)) === 'merged';
+        } catch (e) { console.warn('Fusió silenciosa no disponible:', e); return false; }
+    }
+    const SYNC_BASE_KEY = 'cfse-sync-base';
+    function saveSyncBase(obj) {
+        try { localStorage.setItem(storageKey(SYNC_BASE_KEY), typeof obj === 'string' ? obj : JSON.stringify(obj, dateReplacer)); }
+        catch (e) { try { localStorage.removeItem(storageKey(SYNC_BASE_KEY)); } catch (_) {} }   // sense espai: sense base (es manté el camí antic)
+    }
+    function loadSyncBase() { try { const j = localStorage.getItem(storageKey(SYNC_BASE_KEY)); return j ? JSON.parse(j) : null; } catch (e) { return null; } }
+    const MERGE_SKIP_TOP = { savedAt: 1, sv: 1, v: 1, fileName: 1 };            // metadades: sempre les locals
+    const MERGE_DERIVED_TOP = { stats: 1, leagueStanding: 1, sheetsFound: 1, microOrder: 1 };   // dades importades/calculades: en conflicte, les meves, sense preguntar
+    function _canon(v) {
+        if (v === undefined) return 'u';
+        if (Array.isArray(v)) return '[' + v.map(_canon).join(',') + ']';
+        if (v && typeof v === 'object') return '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + _canon(v[k])).join(',') + '}';
+        return JSON.stringify(v);
+    }
+    const _isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
+    // Camp que identifica cada element d'una llista (id, iso…), si totes les llistes implicades el tenen i no es repeteix.
+    function _arrKey(arrs) {
+        const lists = arrs.filter(Array.isArray);
+        const all = [].concat.apply([], lists);
+        if (!all.length) return null;
+        for (const k of ['id', 'iso', 'key']) {
+            if (all.every(e => _isObj(e) && e[k] !== undefined && e[k] !== null && typeof e[k] !== 'object') &&
+                lists.every(a => new Set(a.map(e => String(e[k]))).size === a.length)) return k;
+        }
+        return null;
+    }
+    function _merge3(base, local, remote, prefer, path, ctx) {
+        if (_canon(local) === _canon(remote)) return local;
+        if (_canon(local) === _canon(base)) return remote;
+        if (_canon(remote) === _canon(base)) return local;
+        if (_isObj(local) && _isObj(remote)) {
+            const b = _isObj(base) ? base : {};
+            const keys = Object.keys(remote); Object.keys(local).forEach(k => { if (!(k in remote)) keys.push(k); });
+            const out = {};
+            keys.forEach(k => {
+                if (path.length === 0 && MERGE_SKIP_TOP[k]) { if (local[k] !== undefined) out[k] = local[k]; return; }
+                const sub = ctx.derived || (path.length === 0 && MERGE_DERIVED_TOP[k]);
+                const prev = ctx.derived; ctx.derived = sub;
+                const m = _merge3(b[k], local[k], remote[k], sub ? 'local' : prefer, path.concat(k), ctx);
+                ctx.derived = prev;
+                if (m !== undefined) out[k] = m;
+            });
+            return out;
+        }
+        if (Array.isArray(local) && Array.isArray(remote)) {
+            const k = _arrKey([base, local, remote]);
+            if (k) {
+                const idx = a => { const m = new Map(); (Array.isArray(a) ? a : []).forEach(e => m.set(String(e[k]), e)); return m; };
+                const B = idx(base), L = idx(local), R = idx(remote);
+                const order = remote.map(e => String(e[k])); local.forEach(e => { const id = String(e[k]); if (!R.has(id)) order.push(id); });
+                const out = [];
+                order.forEach(id => { const m = _merge3(B.get(id), L.get(id), R.get(id), prefer, path.concat(id), ctx); if (m !== undefined) out.push(m); });
+                return out;
+            }
+            // Llistes de la mateixa mida que la base (p. ex. mesos del calendari): es fusionen posició a posició.
+            if (Array.isArray(base) && base.length === local.length && local.length === remote.length) {
+                return local.map((_, i) => _merge3(base[i], local[i], remote[i], prefer, path.concat('#' + (i + 1)), ctx));
+            }
+        }
+        // No es pot fusionar: editat als dos costats de manera diferent.
+        ctx.conflicts.push({ path, derived: !!ctx.derived });
+        return prefer === 'remote' ? remote : local;
+    }
+    function mergeDocs(base, local, remote, prefer) {
+        const ctx = { conflicts: [], derived: false };
+        const value = _merge3(base, local, remote, prefer || 'local', [], ctx);
+        return { value, conflicts: ctx.conflicts.filter(c => !c.derived) };
+    }
+    const MERGE_LABELS = { sessions: 'Sessió', players: 'Jugador', months: 'Calendari (periodització)', micros: 'Microcicle', matchArchive: 'Partit arxivat', fines: 'Multes', playerNotes: 'Notes de jugador', convPlans: 'Pla de partit', convocatories: 'Convocatòria', scouting: 'Scouting', routines: 'Rutina', model: 'Model de joc', staff: 'Cos tècnic', video: 'Vídeo', match: 'Partit en curs', competitions: 'Competició' };
+    function describeConflict(c) { const p = c.path; return (MERGE_LABELS[p[0]] || p[0]) + (p.length > 1 ? ' · ' + p.slice(1, 3).join(' › ') : ''); }
+
+    // Posa al dia aquest dispositiu fusionant amb el núvol i ho puja. Retorna 'merged', 'needs-user' o 'unavailable'.
+    async function resolveByMerge(remoteData, interactive, depth) {
+        if (previewMode || appRole !== 'coach' || !state.loaded || !remoteData) return 'unavailable';
+        const base = loadSyncBase(); if (!base) return 'unavailable';
+        const plain = o => JSON.parse(JSON.stringify(o, dateReplacer));
+        const local = plain(currentPayload()), remote = plain(remoteData);
+        let res = mergeDocs(base, local, remote, 'local');
+        if (res.conflicts.length) {
+            if (!interactive) return 'needs-user';
+            const seen = []; res.conflicts.forEach(c => { const d = describeConflict(c); if (!seen.includes(d)) seen.push(d); });
+            const keepMine = confirm(
+                "S'han fusionat automàticament els canvis que no es toquen entre tu i el núvol.\n\n" +
+                "Però " + seen.length + " element(s) s'han editat als dos costats:\n· " + seen.slice(0, 8).join('\n· ') + (seen.length > 8 ? '\n· … i ' + (seen.length - 8) + ' més' : '') + "\n\n" +
+                "ACCEPTA = en aquests elements, quedar-te amb el TEU.\nCANCEL·LA = en aquests elements, quedar-te amb el del NÚVOL.\n\n(Es guarda una còpia de seguretat de tots dos abans.)");
+            res = mergeDocs(base, local, remote, keepMine ? 'local' : 'remote');
+        }
+        takeSafetySnapshot('Els teus canvis, abans de fusionar amb el núvol');
+        takeSafetySnapshot('El núvol, abans de fusionar (' + new Date(remote.savedAt || Date.now()).toLocaleString('ca-ES') + ')', JSON.stringify(remoteData, dateReplacer));
+        const merged = res.value; merged.v = 1; merged.savedAt = Date.now();
+        const revived = JSON.parse(JSON.stringify(merged), dateReviver);
+        isRestoring = true; applyingRemote = true;
+        try { applySaved(revived); saveState(); } finally { isRestoring = false; applyingRemote = false; }
+        setSyncedAt(remote.savedAt || 0); saveSyncBase(remote); setDirtyAt(Date.now()); syncConflict = false;
+        renderAll();
+        const r = await pushToRemote({ skipCheck: true, noMerge: true });
+        if (r === 'conflict') {
+            if ((depth || 0) >= 2) return 'needs-user';
+            const again = await syncFetch('GET');
+            return resolveByMerge(again, interactive, (depth || 0) + 1);
+        }
+        syncStatus('Fusionat amb el núvol i al dia.', 'ok');
+        toast('Canvis fusionats amb els d\'un altre usuari/dispositiu.');
+        return 'merged';
     }
 
     let syncing = false;
@@ -5318,6 +5444,8 @@
             if (remoteData && !state.loaded) { applyRemote(remoteData); return; }
 
             if (localDirty && remoteHasNews) {
+                const rm = await resolveByMerge(remoteData, true, 0);
+                if (rm === 'merged') return;
                 const fmtT = ts => ts ? new Date(ts).toLocaleString('ca-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'data desconeguda';
                 const keepLocal = confirm(
                     "CONFLICTE: han canviat les dades tant en aquest dispositiu com al núvol (un altre dispositiu o usuari hi ha pujat canvis).\n\n" +
@@ -5366,6 +5494,8 @@
             const { remoteHasNews, localDirty } = syncSituation(remoteData);
             // Canvis nostres sense pujar I novetats al núvol: no trepitgem res, avisem.
             if (localDirty && remoteHasNews) {
+                syncStatus('Fusionant amb el núvol...', 'busy');
+                if ((await resolveByMerge(remoteData, false, 0)) === 'merged') return;
                 syncConflict = true;
                 syncStatus('Conflicte: prem la fletxa per resoldre.', 'warn');
                 return;
@@ -5380,6 +5510,7 @@
                 return;
             }
             setSyncedAt(remoteData.savedAt || Date.now());
+            if (!localDirty) saveSyncBase(remoteData);
             refreshSyncUI();
         } catch (e) {
             console.warn('Sincronització en obrir ha fallat:', e);
@@ -22792,7 +22923,7 @@ ${userText}`;
 <script id="player-photos" type="application/json">{"xavi roca": "jugadors/xavi-roca.webp?v=1", "xavi moya": "jugadors/xavi-moya.webp?v=1", "marti ortega": "jugadors/marti-ortega.webp?v=1", "jan planas": "jugadors/jan-planas.webp?v=1", "oriol domenech": "jugadors/oriol-domenech.webp?v=1", "hugo mila": "jugadors/hugo-mila.webp?v=1", "enrique lobato": "jugadors/enrique-lobato.webp?v=1", "derek buro": "jugadors/derek-buro.webp?v=1", "arnau lalmolda": "jugadors/arnau-lalmolda.webp?v=1", "aleix estanyol": "jugadors/aleix-estanyol.webp?v=1", "gerard santalices": "jugadors/gerard-santalices.webp?v=1", "adam el bassiri": "jugadors/adam-el-bassiri.webp?v=1", "mario chamorro": "jugadors/mario-chamorro.webp?v=1", "ton alboquers": "jugadors/ton-alboquers.webp?v=1", "inaki urbizu": "jugadors/inaki-urbizu.webp?v=1", "jordi rios": "jugadors/jordi-rios.webp?v=1", "__silhouette": "jugadors/silueta.webp?v=1"}</script>
 <script>
 /* ===== PWA: service worker, versió i avís d'actualització ===== */
-const APP_VERSION = '2026.12.28-a';
+const APP_VERSION = '2026.12.28-b';
 (function () {
     const lab = document.getElementById('app-version'); if (lab) lab.textContent = 'NurvKor · v' + APP_VERSION;
     if (!('serviceWorker' in navigator) || !/^https?:$/.test(location.protocol)) return;
